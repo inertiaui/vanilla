@@ -1361,6 +1361,8 @@ test('computePosition keeps floating elements clear of classic page scrollbars',
     try {
         const scrollbarPage = await browser.newPage()
         await scrollbarPage.goto(page.url())
+        // Explicit dimensions force classic scrollbars even when macOS uses overlay scrollbars.
+        await scrollbarPage.addStyleTag({ content: '::-webkit-scrollbar { width: 15px; height: 15px; }' })
         const result = await scrollbarPage.evaluate(async () => {
             const modulePath = '/src/index.ts'
             const { computePosition } = await import(modulePath)
