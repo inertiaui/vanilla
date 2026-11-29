@@ -5,6 +5,7 @@ import {
     createNativePopoverDisclosure,
     type NativePopoverDisclosureController,
     type NativePopoverDisclosureOptions,
+    supportsNativePopover,
 } from './nativePopover'
 import type { TopLayerPopoverPositionOptions } from './position'
 import { followReferenceDirection } from './rtl'
@@ -41,7 +42,7 @@ export interface PopoverController {
 
 /** Mount after rendering the open panel; cleanup detaches behavior without discarding open state. */
 export function createPopoverController(options: PopoverControllerOptions): PopoverController {
-    const native = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype
+    const native = supportsNativePopover()
     let cleanups: CleanupFunction[] = []
     let mountedPanel: HTMLElement | null = null
     let pointerStartedOpen = false

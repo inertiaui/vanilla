@@ -938,6 +938,37 @@ describe('positionTopLayerPopover', () => {
     })
 })
 
+describe('positionTopLayerPopover minWidth', () => {
+    afterEach(() => {
+        document.body.innerHTML = ''
+        vi.unstubAllGlobals()
+    })
+
+    it('sets the min-width, limited by the viewport, and leaves it alone without the option', async () => {
+        vi.stubGlobal('CSS', { supports: vi.fn(() => false) })
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 })
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined })
+        const { positionTopLayerPopover } = await import('../src/position')
+        const reference = document.createElement('button')
+        const floating = document.createElement('div')
+        reference.getBoundingClientRect = () => rect(20, 20, 120, 60)
+        floating.getBoundingClientRect = () => rect(0, 0, 100, 100)
+        document.body.append(reference, floating)
+
+        positionTopLayerPopover(reference, floating, { minWidth: 240, viewportMargin: 12 })
+        expect(floating.style.minWidth).toBe('240px')
+
+        // The viewport leaves 400 - 2 * 12 = 376px.
+        positionTopLayerPopover(reference, floating, { minWidth: 500, viewportMargin: 12 })
+        expect(floating.style.minWidth).toBe('376px')
+
+        floating.style.minWidth = '10px'
+        positionTopLayerPopover(reference, floating, { viewportMargin: 12 })
+        expect(floating.style.minWidth).toBe('10px')
+    })
+})
+
 describe('start and end placements', () => {
     afterEach(() => {
         document.body.innerHTML = ''

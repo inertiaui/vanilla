@@ -38,6 +38,7 @@ npm install @inertiaui/vanilla
 - [Accessibility](#accessibility)
 - [Animation](#animation)
 - [Dark Mode Detection](#dark-mode-detection)
+- [Media Queries](#media-queries)
 - [RTL Support](#rtl-support)
 - [Debounce](#debounce)
 - [Color](#color)
@@ -887,6 +888,7 @@ const result = positionTopLayerPopover(button, popover, {
 | `offset` | `number` | `4` | Distance from the reference |
 | `flip` | `boolean` | `true` | Flip when the preferred side overflows |
 | `matchReferenceWidth` | `boolean` | `false` | Set width to the reference width, clamped to viewport |
+| `minWidth` | `number` | - | Set the narrowest width, clamped to viewport. Combined with `matchReferenceWidth`, the popover is as wide as the reference but never narrower than `minWidth` |
 | `viewportMargin` | `number` | `8` | Space kept between the popover and viewport edge |
 | `anchorPositioning` | `boolean` | `true` | Use CSS Anchor Positioning when supported |
 
@@ -954,6 +956,14 @@ function setupTooltip(trigger: HTMLElement, tooltip: HTMLElement) {
 ```
 
 ## Native Popovers
+
+`supportsNativePopover()` returns whether the browser supports the [Popover API](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API). The controllers below check it themselves, so you only need it to render a fallback, such as leaving out the `popover` attribute:
+
+```typescript
+import { supportsNativePopover } from '@inertiaui/vanilla'
+
+panel.popover = supportsNativePopover() ? 'manual' : null
+```
 
 ### Managed popovers and menus
 
@@ -1520,6 +1530,21 @@ prefersDarkMode('media')
 
 // Custom logic
 prefersDarkMode(() => document.body.dataset.theme === 'dark')
+```
+
+## Media Queries
+
+`observeMediaQuery(query, callback)` reports whether a media query matches: once right away, and again whenever that changes. It returns a cleanup function. Without `matchMedia`, such as during server-side rendering, the callback is never called.
+
+```typescript
+import { observeMediaQuery } from '@inertiaui/vanilla'
+
+const cleanup = observeMediaQuery('(max-width: 639px)', (matches) => {
+    compact.value = matches
+})
+
+// Later, stop observing
+cleanup()
 ```
 
 ## RTL Support

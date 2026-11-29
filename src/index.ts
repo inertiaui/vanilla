@@ -84,7 +84,7 @@ export type { FocusWhenReadyOptions } from './focus'
 export { createPopoverController } from './popover'
 export type { PopoverController, PopoverControllerOptions, PopoverMountContext } from './popover'
 
-export { createNativePopoverDisclosure } from './nativePopover'
+export { createNativePopoverDisclosure, supportsNativePopover } from './nativePopover'
 export type {
     NativePopoverCloseOptions,
     NativePopoverDisclosureController,
@@ -107,6 +107,7 @@ export { blank } from './blank'
 export { debounce, createDebouncer, detectFramerate } from './debounce'
 export type { Debouncer } from './debounce'
 export { prefersDarkMode } from './darkMode'
+export { observeMediaQuery } from './mediaQuery'
 export type { DarkModeStrategy } from './darkMode'
 export { isRtl, isRightToLeft, onRtlChange, followReferenceDirection } from './rtl'
 

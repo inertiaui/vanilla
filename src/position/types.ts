@@ -31,6 +31,8 @@ export interface TopLayerPopoverPositionOptions {
     offset?: number
     flip?: boolean
     matchReferenceWidth?: boolean
+    /** The narrowest width of the floating element, which the viewport width still limits. */
+    minWidth?: number
     viewportMargin?: number
     anchorPositioning?: boolean
 }
