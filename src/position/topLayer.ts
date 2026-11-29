@@ -26,10 +26,40 @@ import type {
     TopLayerPopoverPositionOptions,
 } from './types'
 
+const sideAttribute = 'data-inertiaui-side'
+
+/**
+ * Read the side of the reference the floating element renders on. CSS anchor positioning
+ * may apply a position-try fallback, so the rendered side can differ from the resolved one.
+ */
+function getRenderedSide(referenceRect: DOMRect, floatingRect: DOMRect, side: string): string {
+    if (side === 'left' || side === 'right') {
+        return floatingRect.left + floatingRect.width / 2 < referenceRect.left + referenceRect.width / 2
+            ? 'left'
+            : 'right'
+    }
+
+    return floatingRect.top + floatingRect.height / 2 < referenceRect.top + referenceRect.height / 2 ? 'top' : 'bottom'
+}
+
+function setRenderedSide(floating: HTMLElement, side: string): void {
+    // Repeated updates shouldn't produce mutation records when the side stays the same.
+    if (floating.getAttribute(sideAttribute) !== side) {
+        floating.setAttribute(sideAttribute, side)
+    }
+}
+
+function measureFloatingSize(floating: HTMLElement): string {
+    const { width, height } = floating.getBoundingClientRect()
+
+    return `${width}x${height}/${floating.clientWidth}x${floating.clientHeight}`
+}
+
 function observeTopLayerElementResize(
     reference: HTMLElement,
     floating: HTMLElement,
     scheduleUpdate: () => void,
+    updateNow: () => void,
     shouldObserveFloating: () => boolean,
 ): TopLayerElementResizeObserver {
     if (typeof ResizeObserver !== 'function') {
@@ -39,6 +69,28 @@ function observeTopLayerElementResize(
     let floatingObserved = false
     let floatingObserverDeferred = false
     let reobserveFrame: number | undefined
+
+    // If update() changes the floating element's size constraints, observing it
+    // continuously can produce ResizeObserver feedback loops, so stop observing it
+    // until the next frame.
+    const deferFloatingObserver = () => {
+        if (floatingObserved) {
+            resizeObserver.unobserve(floating)
+            floatingObserved = false
+            floatingObserverDeferred = true
+        }
+
+        if (reobserveFrame !== undefined) {
+            cancelAnimationFrame(reobserveFrame)
+        }
+
+        reobserveFrame = requestAnimationFrame(() => {
+            reobserveFrame = undefined
+            floatingObserverDeferred = false
+            syncFloatingObserver()
+        })
+    }
+
     const resizeObserver = new ResizeObserver((entries) => {
         const referenceResized = entries.some((entry) => entry.target === reference)
         const floatingResized = entries.some((entry) => entry.target === floating)
@@ -49,26 +101,24 @@ function observeTopLayerElementResize(
             return
         }
 
-        if (referenceResized && floatingObserved) {
-            // If update() changes the floating element's size constraints, observing
-            // it continuously can produce ResizeObserver feedback loops.
-            resizeObserver.unobserve(floating)
-            floatingObserved = false
-            floatingObserverDeferred = true
+        if (floatingResized && !referenceResized) {
+            // ResizeObserver runs before the browser paints, so repositioning here keeps
+            // content that grows the floating element from covering its reference for a
+            // frame, such as an error message in a popover above its trigger.
+            const size = measureFloatingSize(floating)
+            updateNow()
+
+            if (measureFloatingSize(floating) !== size) {
+                deferFloatingObserver()
+            }
+
+            return
         }
 
         scheduleUpdate()
 
         if (referenceResized) {
-            if (reobserveFrame !== undefined) {
-                cancelAnimationFrame(reobserveFrame)
-            }
-
-            reobserveFrame = requestAnimationFrame(() => {
-                reobserveFrame = undefined
-                floatingObserverDeferred = false
-                syncFloatingObserver()
-            })
+            deferFloatingObserver()
         }
     })
 
@@ -193,6 +243,8 @@ export function positionTopLayerPopover(
         const finalRect = floating.getBoundingClientRect()
 
         if (!topLayerRectOverflowsViewport(finalRect, viewport)) {
+            setRenderedSide(floating, getRenderedSide(referenceRect, finalRect, resolvedSide))
+
             return { x: finalRect.left, y: finalRect.top, placement: resolvedPlacement }
         }
     }
@@ -244,6 +296,7 @@ export function positionTopLayerPopover(
 
     setStyleProperty(floating.style, 'left', `${Math.round(x)}px`)
     setStyleProperty(floating.style, 'top', `${Math.round(y)}px`)
+    setRenderedSide(floating, resolvedSide)
 
     return { x, y, placement: resolvedPlacement }
 }
@@ -269,6 +322,21 @@ export function autoUpdateTopLayerPopover(
     // listeners attached and let scheduleUpdate drive the restore instead.
     const hasReferenceVisibilityObserver = typeof IntersectionObserver === 'function'
 
+    const runUpdate = () => {
+        syncReferenceVisibility()
+
+        if (!anchorParked) {
+            update()
+        }
+
+        syncScrollListeners()
+        syncFloatingResizeObserver()
+
+        if (restoreVisibilityAfterUpdate && !anchorParked) {
+            restoreParkedVisibility()
+        }
+    }
+
     const scheduleUpdate = () => {
         if (rafId !== undefined) {
             return
@@ -276,19 +344,17 @@ export function autoUpdateTopLayerPopover(
 
         rafId = requestAnimationFrame(() => {
             rafId = undefined
-            syncReferenceVisibility()
-
-            if (!anchorParked) {
-                update()
-            }
-
-            syncScrollListeners()
-            syncFloatingResizeObserver()
-
-            if (restoreVisibilityAfterUpdate && !anchorParked) {
-                restoreParkedVisibility()
-            }
+            runUpdate()
         })
+    }
+
+    const updateNow = () => {
+        if (rafId !== undefined) {
+            cancelAnimationFrame(rafId)
+            rafId = undefined
+        }
+
+        runUpdate()
     }
 
     const cancelMotionRestore = () => {
@@ -454,6 +520,7 @@ export function autoUpdateTopLayerPopover(
         reference,
         floating,
         scheduleUpdate,
+        updateNow,
         () => !anchorParked && !browserAnchorsPopover(),
     )
     syncFloatingResizeObserver = elementResizeObserver.syncFloatingObserver
