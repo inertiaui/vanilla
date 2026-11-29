@@ -50,6 +50,24 @@ function setRenderedSide(floating: HTMLElement, side: string): void {
     }
 }
 
+/**
+ * Measure the floating element's layout box, ignoring its own transform, such as an opening scale
+ * animation. The box keeps the rendered center, which a scale around the default origin doesn't move.
+ */
+function measureUntransformedRect(floating: HTMLElement): DOMRect {
+    const rect = floating.getBoundingClientRect()
+    const { transform, scale, translate, rotate } = getComputedStyle(floating)
+
+    if ([transform, scale, translate, rotate].every((value) => !value || value === 'none')) {
+        return rect
+    }
+
+    const width = floating.offsetWidth
+    const height = floating.offsetHeight
+
+    return new DOMRect(rect.left + (rect.width - width) / 2, rect.top + (rect.height - height) / 2, width, height)
+}
+
 function measureFloatingSize(floating: HTMLElement): string {
     const { width, height } = floating.getBoundingClientRect()
 
@@ -192,7 +210,7 @@ export function positionTopLayerPopover(
     const viewportHeight = Math.max(0, Math.floor(viewport.height - viewportMargin * 2))
 
     function resolvePlacement() {
-        const measuredRect = floating.getBoundingClientRect()
+        const measuredRect = measureUntransformedRect(floating)
         const naturalSize = {
             width: Math.max(measuredRect.width, floating.scrollWidth),
             height: Math.max(measuredRect.height, floating.scrollHeight),
@@ -261,7 +279,7 @@ export function positionTopLayerPopover(
             stretchToAvailableHeight,
         )
 
-        const finalRect = floating.getBoundingClientRect()
+        const finalRect = measureUntransformedRect(floating)
 
         if (!topLayerRectOverflowsViewport(finalRect, viewport)) {
             setRenderedSide(floating, getRenderedSide(referenceRect, finalRect, resolvedSide))
@@ -298,7 +316,7 @@ export function positionTopLayerPopover(
         setStyleProperty(floating.style, 'max-height', `${viewportHeight}px`)
     }
 
-    const floatingRect = floating.getBoundingClientRect()
+    const floatingRect = measureUntransformedRect(floating)
     const coordinates = computePositionFromRect(
         referenceRect,
         floatingRect,

@@ -853,6 +853,53 @@ test.describe('positionTopLayerPopover', () => {
         expect(result.side).toBe('top')
     })
 
+    for (const anchorPositioning of [false, true]) {
+        test(`keeps a top-layer popover inside the viewport when it repositions during a scale animation (anchorPositioning: ${anchorPositioning})`, async ({
+            page,
+        }) => {
+            const result = await page.evaluate(async (anchorPositioning) => {
+                const { positionTopLayerPopover, supportsTopLayerAnchorPositioning } = await import('/src/index.ts')
+
+                if (anchorPositioning && !supportsTopLayerAnchorPositioning()) {
+                    return null
+                }
+
+                const reference = document.createElement('button')
+                const popover = document.createElement('div')
+                // The popover overflows the viewport by 10px on either alignment, less than the
+                // 5% scale shrinks it, so only its unscaled size shows that it must be clamped.
+                const width = 1000
+                const left = window.innerWidth - width + 10
+                const options = { placement: 'bottom-start', offset: 4, viewportMargin: 8, anchorPositioning } as const
+
+                reference.textContent = 'Trigger'
+                reference.style.cssText = `position: fixed; left: ${left}px; top: 100px; width: 80px; height: 32px`
+                popover.setAttribute('popover', 'manual')
+                popover.style.cssText = `margin: 0; padding: 0; border: 0; width: ${width}px; height: 200px`
+                document.body.append(reference, popover)
+                popover.showPopover()
+
+                // An opening animation, paused at its first frame, renders the popover at 95% of its size.
+                const animation = popover.animate([{ transform: 'scale(0.95)' }, { transform: 'scale(1)' }], 200)
+                animation.pause()
+                positionTopLayerPopover(reference, popover, options)
+                animation.finish()
+
+                const rect = popover.getBoundingClientRect()
+                popover.remove()
+                reference.remove()
+
+                return { left: rect.left, right: rect.right, width: rect.width, viewportWidth: window.innerWidth }
+            }, anchorPositioning)
+
+            test.skip(result === null, 'CSS Anchor Positioning is not available in this browser')
+
+            expect(result!.width).toBe(1000)
+            expect(result!.left).toBeGreaterThanOrEqual(8)
+            expect(result!.right).toBeLessThanOrEqual(result!.viewportWidth - 8 + 0.5)
+        })
+    }
+
     test('parks a CSS-anchored top-layer popover when the reference scrolls out of view', async ({ page }) => {
         const usesCssAnchorPositioning = await page.evaluate(() => (window as any).supportsTopLayerAnchorPositioning())
 
