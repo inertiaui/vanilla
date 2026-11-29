@@ -1,4 +1,4 @@
-import { createFocusTrap, lockScroll, markAriaHidden, markInert } from '../src/dialog'
+import { createFocusTrap, lockScroll, markAriaHidden, markInert, onEscapeKey } from '../src/dialog'
 
 describe('dialog accessibility state', () => {
     afterEach(() => {
@@ -489,5 +489,38 @@ describe('dialog controller stack cleanup', () => {
             controllers.forEach((controller) => controller.cleanup())
             elements.forEach(({ dialog }) => dialog.remove())
         }
+    })
+})
+
+describe('onEscapeKey capture', () => {
+    afterEach(() => {
+        document.body.innerHTML = ''
+    })
+
+    it('runs before a handler on the page stops the Escape key', () => {
+        const input = document.createElement('input')
+        document.body.append(input)
+        input.addEventListener('keydown', (event) => event.stopPropagation())
+        const bubbling = vi.fn()
+        const capturing = vi.fn()
+
+        const cleanupBubbling = onEscapeKey(bubbling)
+        const cleanupCapturing = onEscapeKey(capturing, { capture: true })
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+
+        expect(capturing).toHaveBeenCalledOnce()
+        expect(bubbling).not.toHaveBeenCalled()
+
+        cleanupBubbling()
+        cleanupCapturing()
+    })
+
+    it('stops listening in the capture phase after cleanup', () => {
+        const callback = vi.fn()
+
+        onEscapeKey(callback, { capture: true })()
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+
+        expect(callback).not.toHaveBeenCalled()
     })
 })

@@ -163,6 +163,40 @@ for (const anchorPositioning of [false, true]) {
     })
 }
 
+for (const anchorPositioning of [false, true]) {
+    test(`top-layer popovers are at least minWidth and at least as wide as a matched reference (anchors=${anchorPositioning})`, async ({
+        page,
+    }) => {
+        const widths = await page.evaluate(async (anchorPositioning) => {
+            const modulePath = '/src/index.ts'
+            const { positionTopLayerPopover } = await import(modulePath)
+            const reference = document.createElement('button')
+            const floating = document.createElement('div')
+            reference.style.cssText = 'position:fixed;left:40px;top:100px;width:120px;height:30px'
+            floating.setAttribute('popover', 'manual')
+            floating.textContent = 'Short'
+            document.body.append(reference, floating)
+            floating.showPopover()
+            try {
+                return [120, 360].map((width) => {
+                    reference.style.width = `${width}px`
+                    positionTopLayerPopover(reference, floating, {
+                        matchReferenceWidth: true,
+                        minWidth: 240,
+                        anchorPositioning,
+                    })
+                    return Math.round(floating.getBoundingClientRect().width)
+                })
+            } finally {
+                floating.hidePopover()
+                reference.remove()
+                floating.remove()
+            }
+        }, anchorPositioning)
+        expect(widths).toEqual([240, 360])
+    })
+}
+
 test('reuses unchanged top-layer anchor rules and repairs changed or missing rules', async ({ page }) => {
     const supported = await page.evaluate(() => (window as any).supportsTopLayerAnchorPositioning())
     test.skip(!supported, 'CSS anchor positioning is unavailable')

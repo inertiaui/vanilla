@@ -278,10 +278,12 @@ export function createFocusTrap(container: HTMLElement, options: FocusTrapOption
 export interface EscapeKeyOptions {
     preventDefault?: boolean
     stopPropagation?: boolean
+    /** Listen in the capture phase, before the Escape key reaches handlers on the page. */
+    capture?: boolean
 }
 
 export function onEscapeKey(callback: (event: KeyboardEvent) => void, options: EscapeKeyOptions = {}): CleanupFunction {
-    const { preventDefault = false, stopPropagation = false } = options
+    const { preventDefault = false, stopPropagation = false, capture = false } = options
     let abortController: AbortController | null = null
     let listening = false
 
@@ -300,7 +302,7 @@ export function onEscapeKey(callback: (event: KeyboardEvent) => void, options: E
     if (typeof AbortController !== 'undefined') {
         try {
             abortController = new AbortController()
-            document.addEventListener('keydown', handler, { signal: abortController.signal })
+            document.addEventListener('keydown', handler, { signal: abortController.signal, capture })
             listening = true
         } catch {
             abortController = null
@@ -308,7 +310,7 @@ export function onEscapeKey(callback: (event: KeyboardEvent) => void, options: E
     }
 
     if (!listening) {
-        document.addEventListener('keydown', handler)
+        document.addEventListener('keydown', handler, capture)
         listening = true
     }
 
@@ -316,7 +318,7 @@ export function onEscapeKey(callback: (event: KeyboardEvent) => void, options: E
         if (abortController) {
             abortController.abort()
         } else {
-            document.removeEventListener('keydown', handler)
+            document.removeEventListener('keydown', handler, capture)
         }
     }
 }

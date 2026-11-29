@@ -4,6 +4,11 @@ import { autoUpdateTopLayerPopover, positionTopLayerPopover, type TopLayerPopove
 
 type ElementGetter<T extends HTMLElement = HTMLElement> = () => T | null
 
+/** Determine if the browser supports the native Popover API. */
+export function supportsNativePopover(): boolean {
+    return typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype
+}
+
 type NativeToggleEvent = Event & {
     newState?: 'open' | 'closed'
 }

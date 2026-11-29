@@ -1,6 +1,10 @@
 import { createDebouncer, type Debouncer } from './debounce'
 import type { CleanupFunction } from './dialog'
-import { createNativePopoverDisclosure, type NativePopoverDisclosureController } from './nativePopover'
+import {
+    createNativePopoverDisclosure,
+    supportsNativePopover,
+    type NativePopoverDisclosureController,
+} from './nativePopover'
 import type { PopoverMountContext } from './popover'
 import {
     autoUpdateTopLayerPopover,
@@ -35,7 +39,7 @@ export interface TooltipController {
 
 /** Coordinates hover and focus intent without moving focus into the tooltip. */
 export function createTooltipController(options: TooltipControllerOptions): TooltipController {
-    const native = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype
+    const native = supportsNativePopover()
     const delay = options.delay ?? 300
     let scheduler: Debouncer | undefined
     let hovered = false

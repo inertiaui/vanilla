@@ -200,6 +200,7 @@ export function positionTopLayerPopover(
         offset = 4,
         flip = true,
         matchReferenceWidth = false,
+        minWidth,
         viewportMargin = 8,
         anchorPositioning = true,
     } = options
@@ -209,6 +210,11 @@ export function positionTopLayerPopover(
     setStyleProperty(floating.style, 'position', 'fixed')
     setStyleProperty(floating.style, 'box-sizing', 'border-box')
     setStyleProperty(floating.style, 'max-width', `${maxWidth}px`)
+
+    // A larger min-width would override the max-width, so the viewport still limits it.
+    if (minWidth !== undefined) {
+        setStyleProperty(floating.style, 'min-width', `${Math.min(minWidth, maxWidth)}px`)
+    }
     setStyleProperty(floating.style, 'overflow-x', 'auto')
     setStyleProperty(floating.style, 'overflow-y', 'auto')
     setStyleProperty(floating.style, 'overscroll-behavior', 'contain')
