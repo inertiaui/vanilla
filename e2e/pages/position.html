@@ -12,7 +12,9 @@
             }
 
             #top-layer-popover.force-anchor-overflow[class*='iui-anchor-'] {
-                transform: translateY(-999px);
+                /* Force layout overflow; entrance transforms are ignored by positioning. */
+                top: -999px;
+                bottom: auto;
             }
         </style>
     </head>

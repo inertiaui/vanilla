@@ -51,21 +51,28 @@ function setRenderedSide(floating: HTMLElement, side: string): void {
 }
 
 /**
- * Measure the floating element's layout box, ignoring its own transform, such as an opening scale
- * animation. The box keeps the rendered center, which a scale around the default origin doesn't move.
+ * Measure the fixed top-layer element's layout box before entrance transforms.
+ * Centered anchor placements use a translate for alignment, which must be preserved.
  */
-function measureUntransformedRect(floating: HTMLElement): DOMRect {
-    const rect = floating.getBoundingClientRect()
+function measureUntransformedRect(floating: HTMLElement, anchorPlacement?: Placement): DOMRect {
     const { transform, scale, translate, rotate } = getComputedStyle(floating)
 
     if ([transform, scale, translate, rotate].every((value) => !value || value === 'none')) {
-        return rect
+        return floating.getBoundingClientRect()
     }
 
     const width = floating.offsetWidth
     const height = floating.offsetHeight
+    let x = floating.offsetLeft
+    let y = floating.offsetTop
 
-    return new DOMRect(rect.left + (rect.width - width) / 2, rect.top + (rect.height - height) / 2, width, height)
+    if (anchorPlacement === 'top' || anchorPlacement === 'bottom') {
+        x -= width / 2
+    } else if (anchorPlacement === 'left' || anchorPlacement === 'right') {
+        y -= height / 2
+    }
+
+    return new DOMRect(x, y, width, height)
 }
 
 function measureFloatingSize(floating: HTMLElement): string {
@@ -279,7 +286,7 @@ export function positionTopLayerPopover(
             stretchToAvailableHeight,
         )
 
-        const finalRect = measureUntransformedRect(floating)
+        const finalRect = measureUntransformedRect(floating, resolvedPlacement)
 
         if (!topLayerRectOverflowsViewport(finalRect, viewport)) {
             setRenderedSide(floating, getRenderedSide(referenceRect, finalRect, resolvedSide))
