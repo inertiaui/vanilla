@@ -1,5 +1,8 @@
 function isDisabledElement(element: HTMLElement): boolean {
-    return 'disabled' in element && (element as HTMLButtonElement | HTMLInputElement).disabled === true
+    return (
+        ('disabled' in element && (element as HTMLButtonElement | HTMLInputElement).disabled === true) ||
+        element.matches(':disabled')
+    )
 }
 
 export function focusFirstEnabledElement(

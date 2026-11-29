@@ -173,7 +173,7 @@ const focused = focusFirstEnabledElement([
 
 ### focusWhenReady
 
-`focusWhenReady(target, options)` focuses an element on the next frame, after the current update has rendered. This is useful for moving the focus to a control that a framework re-renders, or that a closing dialog still holds. A disabled element is tried again on every frame until it is enabled, and nothing is focused once the element left the document. The function returns a callback that cancels the pending attempt.
+`focusWhenReady(target, options)` focuses an element on the next frame, after the current update has rendered. This is useful for moving the focus to a control that a framework re-renders, or that a closing dialog still holds. A disabled element is tried again on every frame until it is enabled, including controls disabled through a parent `fieldset`, and nothing is focused once the element left the document. The function returns a callback that cancels the pending attempt.
 
 ```typescript
 import { focusWhenReady } from '@inertiaui/vanilla'
