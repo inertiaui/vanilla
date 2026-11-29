@@ -50,6 +50,31 @@ function setRenderedSide(floating: HTMLElement, side: string): void {
     }
 }
 
+/**
+ * Measure the fixed top-layer element's layout box before entrance transforms.
+ * Centered anchor placements use a translate for alignment, which must be preserved.
+ */
+function measureUntransformedRect(floating: HTMLElement, anchorPlacement?: Placement): DOMRect {
+    const { transform, scale, translate, rotate } = getComputedStyle(floating)
+
+    if ([transform, scale, translate, rotate].every((value) => !value || value === 'none')) {
+        return floating.getBoundingClientRect()
+    }
+
+    const width = floating.offsetWidth
+    const height = floating.offsetHeight
+    let x = floating.offsetLeft
+    let y = floating.offsetTop
+
+    if (anchorPlacement === 'top' || anchorPlacement === 'bottom') {
+        x -= width / 2
+    } else if (anchorPlacement === 'left' || anchorPlacement === 'right') {
+        y -= height / 2
+    }
+
+    return new DOMRect(x, y, width, height)
+}
+
 function measureFloatingSize(floating: HTMLElement): string {
     const { width, height } = floating.getBoundingClientRect()
 
@@ -192,7 +217,7 @@ export function positionTopLayerPopover(
     const viewportHeight = Math.max(0, Math.floor(viewport.height - viewportMargin * 2))
 
     function resolvePlacement() {
-        const measuredRect = floating.getBoundingClientRect()
+        const measuredRect = measureUntransformedRect(floating)
         const naturalSize = {
             width: Math.max(measuredRect.width, floating.scrollWidth),
             height: Math.max(measuredRect.height, floating.scrollHeight),
@@ -261,7 +286,7 @@ export function positionTopLayerPopover(
             stretchToAvailableHeight,
         )
 
-        const finalRect = floating.getBoundingClientRect()
+        const finalRect = measureUntransformedRect(floating, resolvedPlacement)
 
         if (!topLayerRectOverflowsViewport(finalRect, viewport)) {
             setRenderedSide(floating, getRenderedSide(referenceRect, finalRect, resolvedSide))
@@ -298,7 +323,7 @@ export function positionTopLayerPopover(
         setStyleProperty(floating.style, 'max-height', `${viewportHeight}px`)
     }
 
-    const floatingRect = floating.getBoundingClientRect()
+    const floatingRect = measureUntransformedRect(floating)
     const coordinates = computePositionFromRect(
         referenceRect,
         floatingRect,
