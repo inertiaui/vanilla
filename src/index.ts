@@ -48,6 +48,9 @@ export type {
     ListboxNavigationResult,
 } from './listbox'
 
+export { observeVisibility } from './visibility'
+export type { VisibilityObserver, VisibilityObserverOptions } from './visibility'
+
 export {
     createReorderableList,
     getReorderOffsets,

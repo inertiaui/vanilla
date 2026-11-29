@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Visibility</title>
+        <link rel="stylesheet" href="shared.css" />
+        <style>
+            .region {
+                height: 160px;
+                overflow-y: auto;
+                border: 1px dashed #94a3b8;
+                border-radius: 6px;
+            }
+
+            .spacer {
+                height: 400px;
+            }
+
+            .sentinel {
+                height: 8px;
+                background: #3b82f6;
+            }
+        </style>
+    </head>
+    <body>
+        <a href="/" class="back">All demos</a>
+        <h1>Visibility</h1>
+        <p class="page-desc">Report when an element scrolls into a container, as an infinite list loads more.</p>
+
+        <section>
+            <h2>Scroll region</h2>
+            <div class="region" id="region">
+                <ul id="rows"></ul>
+                <div class="spacer"></div>
+                <div class="sentinel" id="sentinel"></div>
+            </div>
+            <div class="btn-row">
+                <button id="shrink-btn">Remove spacer</button>
+                <button id="recheck-btn">Recheck</button>
+            </div>
+            <div class="status-row">
+                <span class="status"
+                    ><span class="label">Visible:</span> <span class="value" id="visible">none</span></span
+                >
+                <span class="status"
+                    ><span class="label">Reports:</span> <span class="value" id="reports">0</span></span
+                >
+            </div>
+        </section>
+
+        <section>
+            <h2>Once</h2>
+            <div class="region" id="once-region">
+                <div class="spacer"></div>
+                <div class="sentinel" id="once-sentinel"></div>
+            </div>
+            <div class="status-row">
+                <span class="status"
+                    ><span class="label">Reports:</span> <span class="value" id="once-reports">0</span></span
+                >
+            </div>
+        </section>
+
+        <script type="module">
+            import { observeVisibility } from '../../src/index.ts'
+
+            const visible = document.getElementById('visible')
+            const reports = document.getElementById('reports')
+            const region = document.getElementById('region')
+
+            const visibility = observeVisibility(
+                document.getElementById('sentinel'),
+                (isVisible) => {
+                    visible.textContent = String(isVisible)
+                    reports.textContent = String(Number(reports.textContent) + 1)
+                },
+                { root: region, rootMargin: '40px' },
+            )
+
+            document
+                .getElementById('shrink-btn')
+                .addEventListener('click', () => region.querySelector('.spacer').remove())
+            document.getElementById('recheck-btn').addEventListener('click', () => visibility.recheck())
+
+            const onceReports = document.getElementById('once-reports')
+            const onceRegion = document.getElementById('once-region')
+
+            observeVisibility(
+                document.getElementById('once-sentinel'),
+                (isVisible) => {
+                    if (isVisible) {
+                        onceReports.textContent = String(Number(onceReports.textContent) + 1)
+                    }
+                },
+                { root: onceRegion, once: true },
+            )
+        </script>
+    </body>
+</html>
