@@ -27,6 +27,7 @@ npm install @inertiaui/vanilla
 - [Menu Navigation](#menu-navigation)
 - [Listbox Helpers](#listbox-helpers)
 - [Reorder](#reorder)
+- [Pointer Drag](#pointer-drag)
 - [Positioning](#positioning)
 - [Native Popovers](#native-popovers)
 - [Tooltip Controllers](#tooltip-controllers)
@@ -604,6 +605,47 @@ const controller = createReorderableList({
 ```
 
 With auto-scroll enabled and no `getScrollContainers` callback, the controller discovers scrollable ancestors along both axes on each pointer move.
+
+## Pointer Drag
+
+`createPointerDrag(element, options)` follows a pointer from a press on the element until its release. The handle captures the pointer, so the drag keeps following it outside the element, and only the pointer that started the drag moves it. Presses with a secondary button or a non-primary pointer are ignored.
+
+The `handle` option resolves the element a press drags, which lets one listener serve many handles. Every callback receives the drag state: the `handle`, the `pointerId`, the `origin` and latest `position` in client coordinates, the `delta` between them, whether the handle is written right to left (`rtl`), and the pointer `event`.
+
+```ts
+import { createPointerDrag } from '@inertiaui/vanilla'
+
+let startWidth = 0
+
+const drag = createPointerDrag(table, {
+    handle: (event) => (event.target as Element).closest<HTMLElement>('[data-column-resize]'),
+    capture: true,
+    onStart(state) {
+        state.event.stopPropagation()
+        startWidth = state.handle.closest('th')!.getBoundingClientRect().width
+    },
+    onMove(state) {
+        // Dragging toward the end of the row widens the column in both directions.
+        resizeColumn(startWidth + state.delta.x * (state.rtl ? -1 : 1))
+    },
+    onEnd() {
+        saveColumnWidths()
+    },
+})
+
+// Later, cancel an active drag and stop listening
+drag.cleanup()
+```
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `handle` | `(event: PointerEvent) => HTMLElement \| null` | The element | Resolve the element a press drags, or return `null` to ignore the press |
+| `capture` | `boolean` | `false` | Listen for presses in the capture phase, before handlers inside the element |
+| `onStart` | `(state) => boolean \| void` | - | Called when a press starts a drag. Return `false` to ignore the press |
+| `onMove` | `(state) => void` | - | Called for every move of the dragging pointer |
+| `onEnd` | `(state, cancelled) => void` | - | Called once when the drag ends. `cancelled` is `true` for `pointercancel`, a lost pointer capture, `cancel()`, and `cleanup()` |
+
+A press that starts a drag has its default action prevented, so it doesn't select text or start a native drag. The returned controller exposes `dragging`, `cancel()` to end the active drag as cancelled, and `cleanup()`.
 
 ## Positioning
 

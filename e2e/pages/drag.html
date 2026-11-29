@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Pointer Drag</title>
+        <link rel="stylesheet" href="shared.css" />
+        <style>
+            .track {
+                position: relative;
+                height: 48px;
+                border: 1px dashed #94a3b8;
+                border-radius: 6px;
+            }
+
+            .handle {
+                position: absolute;
+                inset-block: 8px;
+                inset-inline-start: 8px;
+                width: 32px;
+                border-radius: 4px;
+                background: #3b82f6;
+                cursor: grab;
+                touch-action: none;
+            }
+        </style>
+    </head>
+    <body>
+        <a href="/" class="back">All demos</a>
+        <h1>Pointer Drag</h1>
+        <p class="page-desc">Follow a pointer from a press until its release, even outside the handle.</p>
+
+        <section>
+            <h2>Left to right</h2>
+            <div class="track" id="ltr-track"><div class="handle" id="ltr-handle"></div></div>
+        </section>
+
+        <section dir="rtl">
+            <h2>Right to left</h2>
+            <div class="track" id="rtl-track"><div class="handle" id="rtl-handle"></div></div>
+        </section>
+
+        <div class="status-row">
+            <span class="status"><span class="label">Moves:</span> <span class="value" id="moves">0</span></span>
+            <span class="status"><span class="label">Delta:</span> <span class="value" id="delta">none</span></span>
+            <span class="status"><span class="label">RTL:</span> <span class="value" id="rtl">none</span></span>
+            <span class="status"><span class="label">End:</span> <span class="value" id="end">none</span></span>
+        </div>
+
+        <script type="module">
+            import { createPointerDrag } from '../../src/index.ts'
+
+            const moves = document.getElementById('moves')
+            const delta = document.getElementById('delta')
+            const rtl = document.getElementById('rtl')
+            const end = document.getElementById('end')
+
+            for (const id of ['ltr', 'rtl']) {
+                const track = document.getElementById(`${id}-track`)
+
+                createPointerDrag(track, {
+                    handle: (event) => event.target.closest('.handle'),
+                    onStart(state) {
+                        moves.textContent = '0'
+                        rtl.textContent = String(state.rtl)
+                        end.textContent = 'dragging'
+                    },
+                    onMove(state) {
+                        moves.textContent = String(Number(moves.textContent) + 1)
+                        delta.textContent = `${state.delta.x},${state.delta.y}`
+                    },
+                    onEnd(state, cancelled) {
+                        delta.textContent = `${state.delta.x},${state.delta.y}`
+                        end.textContent = cancelled ? 'cancelled' : 'released'
+                    },
+                })
+            }
+
+            // Removing the handle mid-drag takes its pointer capture away without a release.
+            window.removeLtrHandle = () => document.getElementById('ltr-handle').remove()
+        </script>
+    </body>
+</html>
