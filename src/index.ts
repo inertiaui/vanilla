@@ -123,6 +123,42 @@ export {
 } from './color'
 export type { HslColor, ColorFormat, RgbColor, ParsedColor, FormatColorOptions } from './color'
 
+export {
+    DEFAULT_CALENDAR_NAMES,
+    parseDate,
+    getTimeParts,
+    initialCalendarDate,
+    isSameDay,
+    startOfWeek,
+    endOfWeek,
+    addMonthsClamped,
+    getWeekNumber,
+    orderDayNames,
+    formatDateString,
+    isDateSelected,
+    isDateInRange,
+    isDateRangeStart,
+    isDateRangeEnd,
+    isDateDisabled,
+    getDateMarker,
+    isDateHighlighted,
+    createDayInfo,
+    generateMonthWeeks,
+    buildMultipleMonthsData,
+    getDayCellId,
+    getDateAriaLabel,
+    resolveDateGridNavigation,
+} from './calendar'
+export type {
+    CalendarNames,
+    DateGridNavigationOptions,
+    DayInfo,
+    Marker,
+    MonthData,
+    MonthWeeksOptions,
+    WeekInfo,
+} from './calendar'
+
 export { captureInlineStyles } from './style'
 export type { InlineStyleSnapshot } from './style'
 

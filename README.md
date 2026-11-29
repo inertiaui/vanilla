@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@inertiaui/vanilla)](https://www.npmjs.com/package/@inertiaui/vanilla)
 
-A lightweight vanilla TypeScript library providing UI utilities for dialogs, animations, focus management, menu/listbox navigation, click outside detection, floating and native popover positioning, reorder interactions, color parsing, debounce helpers, and common helper functions. Framework-agnostic and designed to integrate seamlessly with Vue, React, or any JavaScript application.
+A lightweight vanilla TypeScript library providing UI utilities for dialogs, animations, focus management, menu/listbox navigation, click outside detection, floating and native popover positioning, reorder interactions, color parsing, calendar date math, debounce helpers, and common helper functions. Framework-agnostic and designed to integrate seamlessly with Vue, React, or any JavaScript application.
 
 This package is part of the [Inertia UI](https://inertiaui.com) suite. Check out our other packages:
 
@@ -39,6 +39,7 @@ npm install @inertiaui/vanilla
 - [RTL Support](#rtl-support)
 - [Debounce](#debounce)
 - [Color](#color)
+- [Calendar](#calendar)
 - [Helpers](#helpers)
   - [generateId](#generateid)
   - [blank](#blank)
@@ -1621,6 +1622,134 @@ formatColor(color, 'hex', { includeAlpha: false })
 ```
 
 Types exported by the color module include `HslColor`, `RgbColor`, `ParsedColor`, `ColorFormat`, and `FormatColorOptions`.
+
+## Calendar
+
+Framework-free date math for date pickers. All helpers work with local `Date` objects, and months are zero-based, like `Date#getMonth()`.
+
+### Month and Day Names
+
+Month names default to English. Pass a `CalendarNames` object as the last argument to use translated names:
+
+```typescript
+import { formatDateString, type CalendarNames } from '@inertiaui/vanilla'
+
+const dutch: CalendarNames = {
+    months: ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'],
+    shortMonths: ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'],
+}
+
+formatDateString(new Date(2026, 3, 3), 'D MMMM YYYY')        // '3 April 2026'
+formatDateString(new Date(2026, 3, 3), 'D MMMM YYYY', dutch) // '3 april 2026'
+```
+
+The English names are exported as `DEFAULT_CALENDAR_NAMES`. The `orderDayNames` function rotates your own day names, starting on Sunday, so the week starts on `weekStartsOn` (0 is Sunday):
+
+```typescript
+import { orderDayNames } from '@inertiaui/vanilla'
+
+orderDayNames(['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'], 1)
+// ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
+```
+
+### Parsing and Formatting
+
+The `parseDate` function reads `YYYY-MM-DD`, `YYYY/MM/DD`, and `YYYY-MM` as local dates, `YYYY-MM-DD HH:mm(:ss)` as a local datetime, and falls back to native parsing for ISO strings. Pass a format to require an exact match. It returns `null` for invalid input. The `formatDateString` function replaces the tokens of a format in a single pass. Both support `YYYY`, `YY`, `MMMM`, `MMM`, `MM`, `M`, `DD`, `D`, `HH`, `mm`, and `ss`.
+
+```typescript
+import { formatDateString, getTimeParts, parseDate } from '@inertiaui/vanilla'
+
+parseDate('2026-04-03')                        // April 3, 2026, 00:00 local time
+parseDate('2026-04-03 14:30')                  // April 3, 2026, 14:30 local time
+parseDate('03/04/2026', 'DD/MM/YYYY')          // April 3, 2026
+parseDate('3 maart 2026', 'D MMMM YYYY', dutch) // March 3, 2026
+
+formatDateString(new Date(2026, 4, 15), 'MMM D, YYYY') // 'May 15, 2026'
+
+const value = '2026-03-08 02:30'
+getTimeParts(parseDate(value)!, value) // [2, 30], even where DST skips 02:30
+```
+
+The `getTimeParts` function reads the hours and minutes from the original string, so a wall-clock time that doesn't exist in the browser's timezone keeps its value.
+
+### Date Math
+
+```typescript
+import {
+    addMonthsClamped,
+    endOfWeek,
+    getWeekNumber,
+    initialCalendarDate,
+    isSameDay,
+    startOfWeek,
+} from '@inertiaui/vanilla'
+
+isSameDay(new Date(2026, 3, 3, 9), new Date(2026, 3, 3, 18)) // true
+startOfWeek(new Date(2026, 3, 3), 1)                         // Monday, March 30, 2026
+endOfWeek(new Date(2026, 3, 3), 1)                           // Sunday, April 5, 2026
+addMonthsClamped(new Date(2026, 0, 31), 1)                   // February 28, 2026
+getWeekNumber(new Date(2026, 3, 3))                          // 14 (ISO week)
+initialCalendarDate(selectedDates, '2026-04-01')             // first selected date, the openTo date, or today
+```
+
+### Month Grids
+
+The `generateMonthWeeks` function builds the weeks of a month, each with seven `DayInfo` objects that describe the day's selection, range, disabled, focus, marker, and highlight state. The `buildMultipleMonthsData` function builds consecutive months, and hides the days outside a month that another visible month already shows. Both parse the date strings in the options once per call.
+
+```typescript
+import { buildMultipleMonthsData, generateMonthWeeks, type MonthWeeksOptions } from '@inertiaui/vanilla'
+
+const options: MonthWeeksOptions = {
+    weekStartsOn: 1,
+    fixedWeeks: true,
+    mode: 'range',
+    selectedDates: [new Date(2026, 3, 3), new Date(2026, 3, 9)],
+    hoverDate: null,
+    focusedDate: new Date(2026, 3, 3),
+    minDate: '2026-01-01',
+    disabledDates: ['2026-04-06'],
+    markers: [{ date: '2026-04-10', color: 'red', tooltip: 'Deadline' }],
+    highlightedDates: ['2026-04-14'],
+}
+
+const weeks = generateMonthWeeks(2026, 3, options)
+const months = buildMultipleMonthsData(2026, 3, 2, options, dutch) // monthName: 'april', 'mei'
+```
+
+The day state helpers are exported too: `isDateSelected`, `isDateInRange`, `isDateRangeStart`, `isDateRangeEnd`, `isDateDisabled`, `getDateMarker`, `isDateHighlighted`, and `createDayInfo`.
+
+### ARIA Helpers
+
+```typescript
+import { getDateAriaLabel, getDayCellId } from '@inertiaui/vanilla'
+
+getDayCellId('booking-1', new Date(2026, 3, 3)) // 'calendar-booking-1-2026-04-03'
+getDateAriaLabel(new Date(2026, 3, 3))          // 'April 3, 2026'
+getDateAriaLabel(new Date(2026, 3, 3), dutch)   // 'april 3, 2026'
+```
+
+### resolveDateGridNavigation
+
+Resolves a date grid key to the date that should receive focus, or `null` when the key doesn't move the focus. The arrow keys move by a day or a week, and `ArrowLeft` and `ArrowRight` swap when `rtl` is true. `Home` and `End` move to the start and end of the week. `PageUp` and `PageDown` move by a month, or by a year with `shiftKey`. `Enter` and `Space` return `null`, so you can select the date yourself.
+
+```typescript
+import { isRightToLeft, resolveDateGridNavigation } from '@inertiaui/vanilla'
+
+const date = resolveDateGridNavigation({
+    key: event.key,
+    date: focusedDate,
+    weekStartsOn: 1,
+    shiftKey: event.shiftKey,
+    rtl: isRightToLeft(grid),
+})
+
+if (date) {
+    event.preventDefault()
+    focusedDate = date
+}
+```
+
+Types exported by the calendar module include `CalendarNames`, `DateGridNavigationOptions`, `DayInfo`, `WeekInfo`, `MonthData`, `Marker`, and `MonthWeeksOptions`.
 
 ## Helpers
 
