@@ -195,20 +195,9 @@ cleanup()
 |--------|------|---------|-------------|
 | `preventDefault` | `boolean` | `false` | Call `event.preventDefault()` |
 | `stopPropagation` | `boolean` | `false` | Call `event.stopPropagation()` |
-| `capture` | `boolean` | `false` | Listen in the capture phase, before the Escape key reaches handlers on the page |
 
 ```typescript
 const cleanup = onEscapeKey(handleEscape, {
-    preventDefault: true,
-    stopPropagation: true,
-})
-```
-
-You may combine `capture` with `stopPropagation` to handle the Escape key before any other handler, such as to cancel a drag without also closing the dialog it happens in:
-
-```typescript
-const cleanup = onEscapeKey(cancelDrag, {
-    capture: true,
     preventDefault: true,
     stopPropagation: true,
 })
