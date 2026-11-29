@@ -6,7 +6,7 @@ import {
     supportsAnchorFlip,
     supportsAnchorPositioning,
 } from './anchor'
-import { computeWithFallback } from './geometry'
+import { computeWithFallback, getViewportRect } from './geometry'
 import type { PositionOptions, PositionResult } from './types'
 
 // Margin between the floating element and the viewport edge when sizing.
@@ -31,20 +31,21 @@ function applySize(
     refRect?: DOMRect,
 ): void {
     refRect ??= reference.getBoundingClientRect()
-    const vh = window.innerHeight
+    const viewport = getViewportRect()
 
     let available: number
     if (side === 'top') {
-        available = refRect.top - offset - SIZE_MARGIN
+        available = refRect.top - viewport.top - offset - SIZE_MARGIN
     } else if (side === 'bottom') {
-        available = vh - refRect.bottom - offset - SIZE_MARGIN
+        available = viewport.bottom - refRect.bottom - offset - SIZE_MARGIN
     } else if (side === 'left' || side === 'right') {
         // Side placements align vertically near the reference top.
-        available = vh - refRect.top - SIZE_MARGIN
+        available = viewport.bottom - refRect.top - SIZE_MARGIN
     } else {
         // CSS Anchor path: infer direction from the rendered position.
         const rect = floating.getBoundingClientRect()
-        available = rect.top < refRect.top ? rect.bottom - SIZE_MARGIN : vh - rect.top - SIZE_MARGIN
+        available =
+            rect.top < refRect.top ? rect.bottom - viewport.top - SIZE_MARGIN : viewport.bottom - rect.top - SIZE_MARGIN
     }
 
     // Floor to whole pixels to avoid a subpixel scrollbar, and let consumers cap

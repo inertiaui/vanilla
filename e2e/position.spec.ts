@@ -1353,3 +1353,47 @@ for (const change of ['scroll', 'content'] as const) {
         expect(result.after.calls).toBe(result.before.calls)
     })
 }
+
+test('computePosition keeps floating elements clear of classic page scrollbars', async ({ page, playwright }) => {
+    // Headless Chromium hides scrollbars by default, so launch one that renders them.
+    const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+
+    try {
+        const scrollbarPage = await browser.newPage()
+        await scrollbarPage.goto(page.url())
+        const result = await scrollbarPage.evaluate(async () => {
+            const modulePath = '/src/index.ts'
+            const { computePosition } = await import(modulePath)
+            const spacer = document.createElement('div')
+            spacer.style.cssText = 'width:4000px;height:4000px'
+            const reference = document.createElement('button')
+            reference.style.cssText = 'position:fixed;right:0;bottom:0;width:40px;height:20px'
+            const floating = document.createElement('div')
+            floating.style.cssText = 'position:fixed;width:300px;height:100px'
+            document.body.append(spacer, reference, floating)
+
+            const place = (placement: string) => {
+                computePosition(reference, floating, { placement, anchorPositioning: false })
+                const { right, bottom } = floating.getBoundingClientRect()
+                return { right, bottom }
+            }
+
+            return {
+                scrollbars: [
+                    window.innerWidth - document.documentElement.clientWidth,
+                    window.innerHeight - document.documentElement.clientHeight,
+                ],
+                visible: [document.documentElement.clientWidth, document.documentElement.clientHeight],
+                bottomStart: place('bottom-start'),
+                leftStart: place('left-start'),
+            }
+        })
+
+        expect(result.scrollbars[0]).toBeGreaterThan(0)
+        expect(result.scrollbars[1]).toBeGreaterThan(0)
+        expect(result.bottomStart.right).toBe(result.visible[0] - 4)
+        expect(result.leftStart.bottom).toBe(result.visible[1] - 4)
+    } finally {
+        await browser.close()
+    }
+})
