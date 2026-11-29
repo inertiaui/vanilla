@@ -151,4 +151,47 @@ describe('createPointerDrag', () => {
         expect(capturing.dragging).toBe(true)
         capturing.cleanup()
     })
+
+    it.each(['handle', 'onStart'] as const)('does not start a drag after cleanup inside %s', (callback) => {
+        const onMove = vi.fn()
+        const onEnd = vi.fn()
+        const onStart = vi.fn(() => {
+            if (callback === 'onStart') drag.cleanup()
+        })
+        const drag = createPointerDrag(element, {
+            handle: () => {
+                if (callback === 'handle') drag.cleanup()
+                return element
+            },
+            onStart,
+            onMove,
+            onEnd,
+        })
+        const press = pointer('pointerdown')
+
+        element.dispatchEvent(press)
+        document.dispatchEvent(pointer('pointermove', { clientX: 50 }))
+        document.dispatchEvent(pointer('pointerup'))
+        element.dispatchEvent(pointer('pointerdown'))
+
+        expect(drag.dragging).toBe(false)
+        expect(press.defaultPrevented).toBe(false)
+        expect(onStart).toHaveBeenCalledTimes(callback === 'onStart' ? 1 : 0)
+        expect(onMove).not.toHaveBeenCalled()
+        expect(onEnd).not.toHaveBeenCalled()
+    })
+
+    it('does not restart a drag from onEnd during cleanup', () => {
+        const onStart = vi.fn()
+        const onEnd = vi.fn(() => element.dispatchEvent(pointer('pointerdown')))
+        const drag = createPointerDrag(element, { onStart, onEnd })
+
+        element.dispatchEvent(pointer('pointerdown'))
+        drag.cleanup()
+        drag.cleanup()
+
+        expect(drag.dragging).toBe(false)
+        expect(onStart).toHaveBeenCalledOnce()
+        expect(onEnd).toHaveBeenCalledOnce()
+    })
 })

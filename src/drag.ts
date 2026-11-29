@@ -49,6 +49,7 @@ export interface PointerDragController {
 export function createPointerDrag(element: HTMLElement, options: PointerDragOptions = {}): PointerDragController {
     const capture = options.capture ?? false
     let state: PointerDragState | null = null
+    let cleaned = false
 
     function withPosition(current: PointerDragState, event: PointerEvent): PointerDragState {
         const position = { x: event.clientX, y: event.clientY }
@@ -62,13 +63,13 @@ export function createPointerDrag(element: HTMLElement, options: PointerDragOpti
     }
 
     function start(event: PointerEvent): void {
-        if (state || event.button !== 0 || event.isPrimary === false) {
+        if (cleaned || state || event.button !== 0 || event.isPrimary === false) {
             return
         }
 
         const handle = options.handle ? options.handle(event) : element
 
-        if (!handle) {
+        if (cleaned || !handle) {
             return
         }
 
@@ -83,7 +84,7 @@ export function createPointerDrag(element: HTMLElement, options: PointerDragOpti
             event,
         }
 
-        if (options.onStart?.(next) === false) {
+        if (options.onStart?.(next) === false || cleaned) {
             return
         }
 
@@ -162,8 +163,9 @@ export function createPointerDrag(element: HTMLElement, options: PointerDragOpti
         },
         cancel,
         cleanup() {
-            cancel()
+            cleaned = true
             element.removeEventListener('pointerdown', start, capture)
+            cancel()
         },
     }
 }
