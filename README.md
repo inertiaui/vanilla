@@ -784,6 +784,8 @@ manual fixed-positioning fallback used when anchors are unavailable.
 
 Like `autoUpdate`, but also listens to `visualViewport` scroll/resize events, which are important for top-layer popovers on mobile browsers.
 
+While auto-updating, a flipped popover stays on that side as long as its content still fits there. Filtering a list down to fewer items therefore does not move it back to the preferred side. Cleanup resets the remembered placement, so the next open resolves it fresh.
+
 ```typescript
 import { autoUpdateTopLayerPopover, positionTopLayerPopover } from '@inertiaui/vanilla'
 

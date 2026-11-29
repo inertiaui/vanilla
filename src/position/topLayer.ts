@@ -27,10 +27,6 @@ import type {
     TopLayerPopoverPositionOptions,
 } from './types'
 
-// Placement each auto-updated popover settled on, so later updates keep a flipped side.
-const autoUpdatedPopovers = new WeakSet<HTMLElement>()
-const settledPlacements = new WeakMap<HTMLElement, Placement>()
-
 function observeTopLayerElementResize(
     reference: HTMLElement,
     floating: HTMLElement,
@@ -114,6 +110,10 @@ function observeTopLayerElementResize(
         syncFloatingObserver,
     }
 }
+
+// Placement each auto-updated popover settled on, so later updates keep a flipped side.
+const autoUpdatedPopovers = new WeakSet<HTMLElement>()
+const settledPlacements = new WeakMap<HTMLElement, Placement>()
 
 export function positionTopLayerPopover(
     reference: HTMLElement,
