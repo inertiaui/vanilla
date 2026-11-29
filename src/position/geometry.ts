@@ -235,31 +235,29 @@ export function computePositionFromRect(
 
 function wouldOverflow(x: number, y: number, floatingRect: FloatingSize, placement: Placement): boolean {
     const [side] = placement.split('-')
-    const vw = window.innerWidth
-    const vh = window.innerHeight
+    const viewport = getViewportRect()
 
     switch (side) {
         case 'bottom':
-            return y + floatingRect.height > vh
+            return y + floatingRect.height > viewport.bottom
         case 'top':
-            return y < 0
+            return y < viewport.top
         case 'left':
-            return x < 0
+            return x < viewport.left
         case 'right':
-            return x + floatingRect.width > vw
+            return x + floatingRect.width > viewport.right
         default:
             return false
     }
 }
 
 function clampToViewport(x: number, y: number, floatingRect: FloatingSize): { x: number; y: number } {
-    const vw = window.innerWidth
-    const vh = window.innerHeight
+    const viewport = getViewportRect()
     const margin = 4
 
     return {
-        x: Math.max(margin, Math.min(x, vw - floatingRect.width - margin)),
-        y: Math.max(margin, Math.min(y, vh - floatingRect.height - margin)),
+        x: Math.max(viewport.left + margin, Math.min(x, viewport.right - floatingRect.width - margin)),
+        y: Math.max(viewport.top + margin, Math.min(y, viewport.bottom - floatingRect.height - margin)),
     }
 }
 
