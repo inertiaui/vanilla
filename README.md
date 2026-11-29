@@ -24,6 +24,7 @@ npm install @inertiaui/vanilla
 - [Focus Management](#focus-management)
 - [Keyboard Events](#keyboard-events)
 - [Click Outside](#click-outside)
+- [Visibility](#visibility)
 - [Menu Navigation](#menu-navigation)
 - [Listbox Helpers](#listbox-helpers)
 - [Reorder](#reorder)
@@ -266,6 +267,44 @@ openButton.addEventListener('click', () => {
     onClickOutside(dropdown, () => { dropdown.hidden = true })
 })
 ```
+
+## Visibility
+
+`observeVisibility(element, callback, options)` reports whether an element is visible in a scroll container or the viewport. The callback receives `true` or `false` and the `IntersectionObserverEntry`: once when observing starts, and again whenever the visibility changes.
+
+```ts
+import { observeVisibility } from '@inertiaui/vanilla'
+
+const visibility = observeVisibility(
+    sentinel,
+    (visible) => {
+        if (visible) {
+            loadNextPage()
+        }
+    },
+    { root: list, rootMargin: '200px' },
+)
+
+// Later, stop observing
+visibility.cleanup()
+```
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `root` | `Element \| Document \| null` | `null` | The scroll container the element must be visible in. `null` uses the viewport |
+| `rootMargin` | `string` | `'0px'` | Grow or shrink the root's box before checking, such as `'200px'` to report the element early |
+| `threshold` | `number \| number[]` | `0` | Passed to the `IntersectionObserver` |
+| `once` | `boolean` | `false` | Stop observing once the element is visible for the first time |
+
+An observer only reports changes, so a sentinel that stays visible while new rows render above it is not reported again. You may call `recheck()` after such an update to report the current visibility on the next frame:
+
+```ts
+await appendRows(page)
+
+visibility.recheck()
+```
+
+Without `IntersectionObserver` support, such as during server-side rendering, the callback is never called.
 
 ## Menu Navigation
 
