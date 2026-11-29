@@ -782,7 +782,7 @@ manual fixed-positioning fallback used when anchors are unavailable.
 
 #### Rendered Side
 
-The helper sets a `data-inertiaui-side` attribute on the popover to the side of the reference it renders on: `top`, `bottom`, `left`, or `right`. The side comes from the rendered position, so the attribute also follows a CSS fallback that moves the popover to the other side. You may use it to grow content away from the reference, such as an error message in a popover above its trigger:
+The helper sets a `data-inertiaui-side` attribute on the popover to the side of the reference it renders on: `top`, `bottom`, `left`, or `right`. The side comes from the rendered position. With `autoUpdateTopLayerPopover`, the attribute follows CSS fallbacks during scrolling and content resizing without rerunning the positioning callback. You may use it to grow content away from the reference, such as an error message in a popover above its trigger:
 
 ```css
 .popover[data-inertiaui-side='top'] {
@@ -808,7 +808,7 @@ const cleanup = autoUpdateTopLayerPopover(button, popover, () => {
 cleanup()
 ```
 
-The update runs before the browser paints a size change of the popover itself, such as an error message that appears inside it, so the popover never covers its reference for a frame.
+When only a manually positioned popover changes size, the update runs before the browser paints, so growing content stays on the positioned side of its reference. CSS-anchored popovers continue to use native positioning; scrolling and content resizing refresh their side attribute.
 
 ### Full Example
 

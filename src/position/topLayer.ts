@@ -309,6 +309,7 @@ export function autoUpdateTopLayerPopover(
     const visualViewport = window.visualViewport
     const browserAnchorsPopover = () => supportsTopLayerAnchorPositioning() && findAnchorClass(floating) !== undefined
     let rafId: number | undefined
+    let sideFrame: number | undefined
     let restoreMotionFrame: number | undefined
     let scrollListenersAttached = false
     let syncFloatingResizeObserver = () => {}
@@ -321,6 +322,26 @@ export function autoUpdateTopLayerPopover(
     // scroll listener, which parking would otherwise detach, so keep those
     // listeners attached and let scheduleUpdate drive the restore instead.
     const hasReferenceVisibilityObserver = typeof IntersectionObserver === 'function'
+
+    const updateRenderedSide = () => {
+        const side = floating.getAttribute(sideAttribute)
+
+        if (side && !anchorParked && browserAnchorsPopover()) {
+            setRenderedSide(
+                floating,
+                getRenderedSide(reference.getBoundingClientRect(), floating.getBoundingClientRect(), side),
+            )
+        }
+    }
+
+    const scheduleSideUpdate = () => {
+        if (sideFrame !== undefined) return
+
+        sideFrame = requestAnimationFrame(() => {
+            sideFrame = undefined
+            updateRenderedSide()
+        })
+    }
 
     const runUpdate = () => {
         syncReferenceVisibility()
@@ -349,6 +370,13 @@ export function autoUpdateTopLayerPopover(
     }
 
     const updateNow = () => {
+        // Native anchors already reposition on resize. Only their side metadata needs updating.
+        if (browserAnchorsPopover()) {
+            updateRenderedSide()
+
+            return
+        }
+
         if (rafId !== undefined) {
             cancelAnimationFrame(rafId)
             rafId = undefined
@@ -391,7 +419,13 @@ export function autoUpdateTopLayerPopover(
     const handleScroll = () => {
         syncReferenceVisibility()
 
-        if (anchorParked || browserAnchorsPopover()) {
+        if (anchorParked) {
+            return
+        }
+
+        if (browserAnchorsPopover()) {
+            scheduleSideUpdate()
+
             return
         }
 
@@ -521,7 +555,7 @@ export function autoUpdateTopLayerPopover(
         floating,
         scheduleUpdate,
         updateNow,
-        () => !anchorParked && !browserAnchorsPopover(),
+        () => !anchorParked,
     )
     syncFloatingResizeObserver = elementResizeObserver.syncFloatingObserver
 
@@ -536,6 +570,10 @@ export function autoUpdateTopLayerPopover(
         if (rafId !== undefined) {
             cancelAnimationFrame(rafId)
             rafId = undefined
+        }
+        if (sideFrame !== undefined) {
+            cancelAnimationFrame(sideFrame)
+            sideFrame = undefined
         }
         cancelMotionRestore()
 

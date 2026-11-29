@@ -1067,3 +1067,57 @@ test('keeps numeric positioning stable while the floating element scales', async
         expect(position.y).toBeCloseTo(280, 1)
     }
 })
+
+for (const change of ['scroll', 'content'] as const) {
+    test(`updates the rendered side after a CSS anchor fallback caused by ${change}`, async ({ page }) => {
+        const supported = await page.evaluate(() => (window as any).supportsTopLayerAnchorPositioning())
+        test.skip(!supported, 'CSS Anchor Positioning is not available in this browser')
+        const result = await page.evaluate(async (change) => {
+            const { autoUpdateTopLayerPopover, positionTopLayerPopover } = await import('/src/index.ts')
+            document.body.style.width = '2200px'
+            const reference = document.createElement('button')
+            reference.style.cssText = 'position: absolute; left: 1400px; top: 200px; width: 40px; height: 40px'
+            const popover = document.createElement('div')
+            popover.setAttribute('popover', 'manual')
+            popover.style.cssText = 'width: 250px; height: 100px; padding: 0; border: 0'
+            popover.textContent = 'Panel'
+            document.body.append(reference, popover)
+            window.scrollTo(600, 0)
+            popover.showPopover()
+            let calls = 0
+            const update = () => {
+                calls++
+                positionTopLayerPopover(reference, popover, { placement: 'right-start' })
+            }
+            update()
+            const cleanup = autoUpdateTopLayerPopover(reference, popover, update)
+            for (let i = 0; i < 15; i++) await new Promise(requestAnimationFrame)
+            const snapshot = () => {
+                const referenceRect = reference.getBoundingClientRect()
+                const popoverRect = popover.getBoundingClientRect()
+                return {
+                    side: popover.getAttribute('data-inertiaui-side'),
+                    actual:
+                        popoverRect.left + popoverRect.width / 2 < referenceRect.left + referenceRect.width / 2
+                            ? 'left'
+                            : 'right',
+                    calls,
+                }
+            }
+            const before = snapshot()
+            if (change === 'scroll') {
+                window.scrollTo(300, 0)
+            } else {
+                popover.style.width = '600px'
+            }
+            for (let i = 0; i < 15; i++) await new Promise(requestAnimationFrame)
+            const after = snapshot()
+            cleanup()
+            return { before, after }
+        }, change)
+        expect(result.before.actual).toBe('right')
+        expect(result.after.actual).toBe('left')
+        expect(result.after.side).toBe(result.after.actual)
+        expect(result.after.calls).toBe(result.before.calls)
+    })
+}

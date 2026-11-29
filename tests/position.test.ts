@@ -284,7 +284,7 @@ describe('positionTopLayerPopover', () => {
             expect.objectContaining({ passive: true }),
         )
         expect(resizeObserver.observe).toHaveBeenCalledWith(reference)
-        expect(resizeObserver.observe).not.toHaveBeenCalledWith(popover)
+        expect(resizeObserver.observe).toHaveBeenCalledWith(popover)
 
         const scrollHandler = addEventListener.mock.calls.find(([eventName]) => eventName === 'scroll')?.[1] as
             | EventListener
@@ -294,7 +294,9 @@ describe('positionTopLayerPopover', () => {
 
         requestAnimationFrame.mockClear()
         scrollHandler?.(new Event('scroll'))
-        expect(requestAnimationFrame).not.toHaveBeenCalled()
+        expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
+        rafCallbacks.shift()?.(0)
+        expect(update).not.toHaveBeenCalled()
 
         requestAnimationFrame.mockClear()
         resizeCallback?.([{ target: popover } as ResizeObserverEntry], {} as ResizeObserver)
@@ -326,6 +328,48 @@ describe('positionTopLayerPopover', () => {
         expect(removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function), true)
         expect(visualViewport.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function))
         expect(visualViewport.removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function))
+    })
+
+    it('batches native side tracking without duplicate writes and cancels it on cleanup', async () => {
+        vi.stubGlobal('CSS', { supports: vi.fn(supportsNonWebKitCss) })
+        const frames: FrameRequestCallback[] = []
+        const cancelFrame = vi.fn()
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn((callback: FrameRequestCallback) => frames.push(callback)),
+        )
+        vi.stubGlobal('cancelAnimationFrame', cancelFrame)
+        vi.stubGlobal('ResizeObserver', undefined)
+        vi.stubGlobal('IntersectionObserver', undefined)
+
+        const { autoUpdateTopLayerPopover } = await import('../src/position')
+        const reference = document.createElement('button')
+        const popover = document.createElement('div')
+        reference.getBoundingClientRect = () => rect(80, 120, 300, 160)
+        popover.getBoundingClientRect = () => rect(80, 164, 300, 264)
+        popover.classList.add('iui-anchor-test')
+        popover.setAttribute('data-inertiaui-side', 'top')
+        const setAttribute = vi.spyOn(popover, 'setAttribute')
+        const update = vi.fn()
+        const cleanup = autoUpdateTopLayerPopover(reference, popover, update)
+
+        window.dispatchEvent(new Event('scroll'))
+        window.dispatchEvent(new Event('scroll'))
+        expect(frames).toHaveLength(1)
+        frames[0](0)
+        expect(popover.getAttribute('data-inertiaui-side')).toBe('bottom')
+
+        window.dispatchEvent(new Event('scroll'))
+        frames[1](16)
+        expect(setAttribute).toHaveBeenCalledTimes(1)
+        expect(update).not.toHaveBeenCalled()
+
+        window.dispatchEvent(new Event('scroll'))
+        cleanup()
+        cleanup()
+        expect(cancelFrame).toHaveBeenCalledWith(3)
+        window.dispatchEvent(new Event('scroll'))
+        expect(frames).toHaveLength(3)
     })
 
     it('parks anchored top-layer popovers while the reference is outside the viewport', async () => {
@@ -398,7 +442,7 @@ describe('positionTopLayerPopover', () => {
             expect.objectContaining({ capture: true, passive: true }),
         )
         expect(resizeObserver.observe).toHaveBeenCalledWith(reference)
-        expect(resizeObserver.observe).not.toHaveBeenCalledWith(popover)
+        expect(resizeObserver.observe).toHaveBeenCalledWith(popover)
 
         intersectionCallback?.(
             [{ isIntersecting: false, intersectionRatio: 0 } as IntersectionObserverEntry],
