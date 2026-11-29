@@ -118,6 +118,7 @@ describe('positionTopLayerPopover', () => {
         expect(popover.style.top).toBe('8px')
         expect(popover.style.left).toBe('32px')
         expect(popover.style.maxHeight).toBe('418px')
+        expect(popover.getAttribute('data-inertiaui-side')).toBe('top')
         expect(reference.style.getPropertyValue('anchor-name')).toBe('')
         expect(popover.style.getPropertyValue('position-anchor')).toBe('')
         expect(Array.from(popover.classList).some((className) => className.startsWith('iui-anchor-'))).toBe(false)
@@ -169,6 +170,35 @@ describe('positionTopLayerPopover', () => {
         expect(anchorName).toMatch(/^--iui-anchor-/)
         expect(positionAnchor).toBe(anchorName)
         expect(anchorClass).toBeTruthy()
+    })
+
+    it('marks the side a CSS-anchored popover renders on, even after a position-try fallback', async () => {
+        vi.stubGlobal('CSS', { supports: vi.fn(supportsNonWebKitCss) })
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: 800 })
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined })
+
+        const { positionTopLayerPopover } = await import('../src/position')
+        const reference = document.createElement('button')
+        const popover = document.createElement('div')
+
+        reference.getBoundingClientRect = () => rect(80, 300, 300, 340)
+        Object.defineProperty(popover, 'scrollWidth', { configurable: true, value: 220 })
+        Object.defineProperty(popover, 'scrollHeight', { configurable: true, value: 100 })
+
+        // The popover fits below its reference, but the browser renders it above, as a
+        // position-try fallback does when the page changes after the placement resolved.
+        popover.getBoundingClientRect = () =>
+            Array.from(popover.classList).some((className) => className.startsWith('iui-anchor-'))
+                ? rect(80, 196, 300, 296)
+                : rect(0, 0, 220, 100)
+
+        document.body.append(reference, popover)
+
+        const result = positionTopLayerPopover(reference, popover, { placement: 'bottom-start', offset: 4 })
+
+        expect(result.placement).toBe('bottom-start')
+        expect(popover.getAttribute('data-inertiaui-side')).toBe('top')
     })
 
     it('uses manual top-layer positioning for WebKit engines', async () => {
@@ -287,7 +317,7 @@ describe('positionTopLayerPopover', () => {
             expect.objectContaining({ passive: true }),
         )
         expect(resizeObserver.observe).toHaveBeenCalledWith(reference)
-        expect(resizeObserver.observe).not.toHaveBeenCalledWith(popover)
+        expect(resizeObserver.observe).toHaveBeenCalledWith(popover)
 
         const scrollHandler = addEventListener.mock.calls.find(([eventName]) => eventName === 'scroll')?.[1] as
             | EventListener
@@ -297,7 +327,9 @@ describe('positionTopLayerPopover', () => {
 
         requestAnimationFrame.mockClear()
         scrollHandler?.(new Event('scroll'))
-        expect(requestAnimationFrame).not.toHaveBeenCalled()
+        expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
+        rafCallbacks.shift()?.(0)
+        expect(update).not.toHaveBeenCalled()
 
         requestAnimationFrame.mockClear()
         resizeCallback?.([{ target: popover } as ResizeObserverEntry], {} as ResizeObserver)
@@ -329,6 +361,48 @@ describe('positionTopLayerPopover', () => {
         expect(removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function), true)
         expect(visualViewport.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function))
         expect(visualViewport.removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function))
+    })
+
+    it('batches native side tracking without duplicate writes and cancels it on cleanup', async () => {
+        vi.stubGlobal('CSS', { supports: vi.fn(supportsNonWebKitCss) })
+        const frames: FrameRequestCallback[] = []
+        const cancelFrame = vi.fn()
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn((callback: FrameRequestCallback) => frames.push(callback)),
+        )
+        vi.stubGlobal('cancelAnimationFrame', cancelFrame)
+        vi.stubGlobal('ResizeObserver', undefined)
+        vi.stubGlobal('IntersectionObserver', undefined)
+
+        const { autoUpdateTopLayerPopover } = await import('../src/position')
+        const reference = document.createElement('button')
+        const popover = document.createElement('div')
+        reference.getBoundingClientRect = () => rect(80, 120, 300, 160)
+        popover.getBoundingClientRect = () => rect(80, 164, 300, 264)
+        popover.classList.add('iui-anchor-test')
+        popover.setAttribute('data-inertiaui-side', 'top')
+        const setAttribute = vi.spyOn(popover, 'setAttribute')
+        const update = vi.fn()
+        const cleanup = autoUpdateTopLayerPopover(reference, popover, update)
+
+        window.dispatchEvent(new Event('scroll'))
+        window.dispatchEvent(new Event('scroll'))
+        expect(frames).toHaveLength(1)
+        frames[0](0)
+        expect(popover.getAttribute('data-inertiaui-side')).toBe('bottom')
+
+        window.dispatchEvent(new Event('scroll'))
+        frames[1](16)
+        expect(setAttribute).toHaveBeenCalledTimes(1)
+        expect(update).not.toHaveBeenCalled()
+
+        window.dispatchEvent(new Event('scroll'))
+        cleanup()
+        cleanup()
+        expect(cancelFrame).toHaveBeenCalledWith(3)
+        window.dispatchEvent(new Event('scroll'))
+        expect(frames).toHaveLength(3)
     })
 
     it('parks anchored top-layer popovers while the reference is outside the viewport', async () => {
@@ -401,7 +475,7 @@ describe('positionTopLayerPopover', () => {
             expect.objectContaining({ capture: true, passive: true }),
         )
         expect(resizeObserver.observe).toHaveBeenCalledWith(reference)
-        expect(resizeObserver.observe).not.toHaveBeenCalledWith(popover)
+        expect(resizeObserver.observe).toHaveBeenCalledWith(popover)
 
         intersectionCallback?.(
             [{ isIntersecting: false, intersectionRatio: 0 } as IntersectionObserverEntry],
@@ -791,6 +865,76 @@ describe('positionTopLayerPopover', () => {
 
         cleanup()
         expect(disconnect).toHaveBeenCalled()
+    })
+
+    it('repositions in the ResizeObserver callback when only the floating element resizes', async () => {
+        vi.stubGlobal('CSS', { supports: vi.fn(() => false) })
+
+        const rafCallbacks: FrameRequestCallback[] = []
+        const cancelAnimationFrame = vi.fn()
+        const observe = vi.fn()
+        const unobserve = vi.fn()
+        let resizeCallback: ResizeObserverCallback | undefined
+
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn((callback: FrameRequestCallback) => {
+                rafCallbacks.push(callback)
+
+                return rafCallbacks.length
+            }),
+        )
+        vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame)
+        vi.stubGlobal(
+            'ResizeObserver',
+            vi.fn(function ResizeObserverMock(callback: ResizeObserverCallback) {
+                resizeCallback = callback
+
+                return { observe, unobserve, disconnect: vi.fn() }
+            }),
+        )
+
+        const { autoUpdateTopLayerPopover } = await import('../src/position')
+        const reference = document.createElement('button')
+        const popover = document.createElement('div')
+        let height = 40
+        reference.getBoundingClientRect = () => rect(80, 120, 300, 160)
+        popover.getBoundingClientRect = () => rect(80, 70, 300, 70 + height)
+        const update = vi.fn()
+
+        const cleanup = autoUpdateTopLayerPopover(reference, popover, update)
+
+        expect(observe).toHaveBeenCalledWith(popover)
+
+        // A pending update is replaced by the one that runs before the browser paints.
+        window.dispatchEvent(new Event('resize'))
+        expect(rafCallbacks).toHaveLength(1)
+
+        resizeCallback?.([{ target: popover } as ResizeObserverEntry], {} as ResizeObserver)
+
+        expect(update).toHaveBeenCalledTimes(1)
+        expect(cancelAnimationFrame).toHaveBeenCalledWith(1)
+        expect(unobserve).not.toHaveBeenCalled()
+        expect(rafCallbacks).toHaveLength(1)
+
+        // An update that changes the floating element's size stops observing it until
+        // the next frame, so the change can't start a ResizeObserver loop.
+        update.mockImplementation(() => {
+            height = 120
+        })
+        observe.mockClear()
+
+        resizeCallback?.([{ target: popover } as ResizeObserverEntry], {} as ResizeObserver)
+
+        expect(update).toHaveBeenCalledTimes(2)
+        expect(unobserve).toHaveBeenCalledWith(popover)
+        expect(rafCallbacks).toHaveLength(2)
+
+        rafCallbacks[1]?.(0)
+        expect(observe).toHaveBeenCalledWith(popover)
+        expect(update).toHaveBeenCalledTimes(2)
+
+        cleanup()
     })
 })
 

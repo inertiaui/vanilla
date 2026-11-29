@@ -807,6 +807,52 @@ test.describe('positionTopLayerPopover', () => {
         expect(countAfterSecondScroll).toBe(countAfterStop)
     })
 
+    test('repositions a manual top-layer popover before the frame in which its content grows is painted', async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async () => {
+            const { autoUpdateTopLayerPopover, positionTopLayerPopover } = await import('/src/index.ts')
+            const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+            const reference = document.createElement('button')
+            const popover = document.createElement('div')
+            const options = { placement: 'top-start', flip: false, offset: 4, anchorPositioning: false } as const
+
+            reference.textContent = 'Trigger'
+            reference.style.cssText = 'position: fixed; left: 40px; top: 500px; height: 40px'
+            popover.setAttribute('popover', 'manual')
+            popover.style.cssText = 'margin: 0; padding: 0; border: 0; width: 200px'
+            popover.innerHTML = '<div style="height: 40px">Input</div>'
+            document.body.append(reference, popover)
+            popover.showPopover()
+
+            const cleanup = autoUpdateTopLayerPopover(reference, popover, () =>
+                positionTopLayerPopover(reference, popover, options),
+            )
+            positionTopLayerPopover(reference, popover, options)
+
+            // Let the updates that the initial ResizeObserver notifications queue settle.
+            for (let frame = 0; frame < 5; frame++) {
+                await nextFrame()
+            }
+
+            // This runs among the frame's animation callbacks, before its layout and ResizeObserver.
+            // The next callback runs first in the next frame, before any update queued by this
+            // frame, so it measures the position that was painted with the grown content.
+            popover.insertAdjacentHTML('afterbegin', '<div style="height: 60px">Error</div>')
+            await nextFrame()
+
+            const popoverBottom = popover.getBoundingClientRect().bottom
+            const referenceTop = reference.getBoundingClientRect().top
+            const side = popover.getAttribute('data-inertiaui-side')
+            cleanup()
+
+            return { popoverBottom, referenceTop, side }
+        })
+
+        expect(result.popoverBottom).toBeLessThanOrEqual(result.referenceTop - 4)
+        expect(result.side).toBe('top')
+    })
+
     test('parks a CSS-anchored top-layer popover when the reference scrolls out of view', async ({ page }) => {
         const usesCssAnchorPositioning = await page.evaluate(() => (window as any).supportsTopLayerAnchorPositioning())
 
@@ -1067,3 +1113,57 @@ test('keeps numeric positioning stable while the floating element scales', async
         expect(position.y).toBeCloseTo(280, 1)
     }
 })
+
+for (const change of ['scroll', 'content'] as const) {
+    test(`updates the rendered side after a CSS anchor fallback caused by ${change}`, async ({ page }) => {
+        const supported = await page.evaluate(() => (window as any).supportsTopLayerAnchorPositioning())
+        test.skip(!supported, 'CSS Anchor Positioning is not available in this browser')
+        const result = await page.evaluate(async (change) => {
+            const { autoUpdateTopLayerPopover, positionTopLayerPopover } = await import('/src/index.ts')
+            document.body.style.width = '2200px'
+            const reference = document.createElement('button')
+            reference.style.cssText = 'position: absolute; left: 1400px; top: 200px; width: 40px; height: 40px'
+            const popover = document.createElement('div')
+            popover.setAttribute('popover', 'manual')
+            popover.style.cssText = 'width: 250px; height: 100px; padding: 0; border: 0'
+            popover.textContent = 'Panel'
+            document.body.append(reference, popover)
+            window.scrollTo(600, 0)
+            popover.showPopover()
+            let calls = 0
+            const update = () => {
+                calls++
+                positionTopLayerPopover(reference, popover, { placement: 'right-start' })
+            }
+            update()
+            const cleanup = autoUpdateTopLayerPopover(reference, popover, update)
+            for (let i = 0; i < 15; i++) await new Promise(requestAnimationFrame)
+            const snapshot = () => {
+                const referenceRect = reference.getBoundingClientRect()
+                const popoverRect = popover.getBoundingClientRect()
+                return {
+                    side: popover.getAttribute('data-inertiaui-side'),
+                    actual:
+                        popoverRect.left + popoverRect.width / 2 < referenceRect.left + referenceRect.width / 2
+                            ? 'left'
+                            : 'right',
+                    calls,
+                }
+            }
+            const before = snapshot()
+            if (change === 'scroll') {
+                window.scrollTo(300, 0)
+            } else {
+                popover.style.width = '600px'
+            }
+            for (let i = 0; i < 15; i++) await new Promise(requestAnimationFrame)
+            const after = snapshot()
+            cleanup()
+            return { before, after }
+        }, change)
+        expect(result.before.actual).toBe('right')
+        expect(result.after.actual).toBe('left')
+        expect(result.after.side).toBe(result.after.actual)
+        expect(result.after.calls).toBe(result.before.calls)
+    })
+}

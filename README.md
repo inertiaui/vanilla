@@ -780,6 +780,17 @@ When CSS Anchor Positioning is available but the rendered top-layer rectangle
 still overflows the viewport, the helper automatically switches to the same
 manual fixed-positioning fallback used when anchors are unavailable.
 
+#### Rendered Side
+
+The helper sets a `data-inertiaui-side` attribute on the popover to the side of the reference it renders on: `top`, `bottom`, `left`, or `right`. The side comes from the rendered position. With `autoUpdateTopLayerPopover`, the attribute follows CSS fallbacks during scrolling and content resizing without rerunning the positioning callback. You may use it to grow content away from the reference, such as an error message in a popover above its trigger:
+
+```css
+.popover[data-inertiaui-side='top'] {
+    display: flex;
+    flex-direction: column-reverse;
+}
+```
+
 ### autoUpdateTopLayerPopover
 
 Like `autoUpdate`, but also listens to `visualViewport` scroll/resize events, which are important for top-layer popovers on mobile browsers.
@@ -798,6 +809,8 @@ const cleanup = autoUpdateTopLayerPopover(button, popover, () => {
 
 cleanup()
 ```
+
+When only a manually positioned popover changes size, the update runs before the browser paints, so growing content stays on the positioned side of its reference. CSS-anchored popovers continue to use native positioning; scrolling and content resizing refresh their side attribute.
 
 ### Full Example
 
