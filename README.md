@@ -173,6 +173,39 @@ const focused = focusFirstEnabledElement([
 // true when an enabled element was focused
 ```
 
+### focusWhenReady
+
+`focusWhenReady(target, options)` focuses an element on the next frame, after the current update has rendered. This is useful for moving the focus to a control that a framework re-renders, or that a closing dialog still holds. A disabled element is tried again on every frame until it is enabled, including controls disabled through a parent `fieldset`, and nothing is focused once the element left the document. The function returns a callback that cancels the pending attempt.
+
+```typescript
+import { focusWhenReady } from '@inertiaui/vanilla'
+
+removeFilter(filter)
+
+const cancel = focusWhenReady(addFilterButton, { preventScroll: true })
+```
+
+You may pass a function to find the element again on every attempt, and a `when` callback to stop without focusing, such as when the user already moved the focus elsewhere. The other options are passed to `focus()`:
+
+```typescript
+focusWhenReady(() => table.querySelector<HTMLElement>(`[data-row="${key}"] button`), {
+    preventScroll: true,
+    when: () => table.contains(document.activeElement) || document.activeElement === document.body,
+})
+```
+
+### getAdjacentItem
+
+`getAdjacentItem(items, item)` returns the item after `item`, or the one before it when `item` is the last. Use it to pick the element that receives the focus before the focused one is removed:
+
+```typescript
+import { getAdjacentItem, MENU_ITEM_SELECTOR } from '@inertiaui/vanilla'
+
+const items = Array.from(menu.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR))
+
+getAdjacentItem(items, removedItem)?.focus()
+```
+
 ## Keyboard Events
 
 ### onEscapeKey
@@ -374,6 +407,8 @@ const cleanup = createMenuNavigation(container, {
     itemSelector: '.menu-item:not(.disabled)',
 })
 ```
+
+The default selector is exported as `MENU_ITEM_SELECTOR`, which matches the `menuitem` elements that are neither `disabled` nor `aria-disabled="true"`.
 
 ### Full Example
 

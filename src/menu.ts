@@ -9,9 +9,12 @@ export interface MenuNavigationOptions {
     onActivate?: (item: HTMLElement) => void
 }
 
+/** The enabled items of a menu, which its keyboard navigation moves between. */
+export const MENU_ITEM_SELECTOR = '[role="menuitem"]:not([disabled]):not([aria-disabled="true"])'
+
 export function createMenuNavigation(container: HTMLElement, options: MenuNavigationOptions = {}): CleanupFunction {
     const {
-        itemSelector = '[role="menuitem"]:not([disabled]):not([aria-disabled="true"])',
+        itemSelector = MENU_ITEM_SELECTOR,
         orientation = 'vertical',
         loop = true,
         typeAhead = true,
