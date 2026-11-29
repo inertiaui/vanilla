@@ -454,6 +454,52 @@ test.describe('autoUpdate', () => {
     })
 })
 
+for (const anchorPositioning of [false, true]) {
+    test(`keeps the flipped side after filtering and resets on reopen (anchors=${anchorPositioning})`, async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async (anchorPositioning) => {
+            const { autoUpdateTopLayerPopover, positionTopLayerPopover } = await import('/src/index.ts')
+            const reference = document.createElement('button')
+            reference.style.cssText = 'position: fixed; left: 100px; top: 500px; width: 100px; height: 40px'
+            const popover = document.createElement('div')
+            popover.setAttribute('popover', 'manual')
+            popover.style.cssText = 'width: 200px; padding: 0; border: 0'
+            const content = document.createElement('div')
+            content.style.height = '300px'
+            popover.append(content)
+            document.body.append(reference, popover)
+            popover.showPopover()
+            let placement = ''
+            const update = () => {
+                placement = positionTopLayerPopover(reference, popover, {
+                    placement: 'bottom-start',
+                    anchorPositioning,
+                }).placement
+            }
+            update()
+            const cleanup = autoUpdateTopLayerPopover(reference, popover, update)
+            for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame)
+            const before = { placement, top: popover.getBoundingClientRect().top }
+            content.style.height = '100px'
+            // Recalculate the native path too; CSS anchors otherwise handle shrinking without JS.
+            window.dispatchEvent(new Event('resize'))
+            for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame)
+            const after = { placement, top: popover.getBoundingClientRect().top }
+            cleanup()
+            popover.hidePopover()
+            popover.showPopover()
+            update()
+            const reopened = { placement, top: popover.getBoundingClientRect().top }
+            return { before, after, reopened }
+        }, anchorPositioning)
+        expect(result.before.placement).toBe('top-start')
+        expect(result.after.placement).toBe('top-start')
+        expect(result.after.top).toBeLessThan(500)
+        expect(result.reopened.placement).toBe('bottom-start')
+    })
+}
+
 test.describe('positionTopLayerPopover', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1024, height: 768 })
