@@ -37,7 +37,7 @@ export type { CleanupFunction, FocusTrapOptions, EscapeKeyOptions } from './dial
 
 export { onClickOutside } from './clickOutside'
 
-export { createMenuNavigation } from './menu'
+export { createMenuNavigation, MENU_ITEM_SELECTOR } from './menu'
 export type { MenuNavigationOptions } from './menu'
 
 export { createFocusOutDismiss, resolveListboxNavigation } from './listbox'
@@ -72,7 +72,8 @@ export type {
     ReorderSource,
 } from './reorder'
 
-export { focusFirstEnabledElement } from './focus'
+export { focusFirstEnabledElement, focusWhenReady, getAdjacentItem } from './focus'
+export type { FocusWhenReadyOptions } from './focus'
 
 export { createPopoverController } from './popover'
 export type { PopoverController, PopoverControllerOptions, PopoverMountContext } from './popover'

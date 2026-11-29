@@ -1,4 +1,4 @@
-import { createMenuNavigation } from '../src/menu'
+import { createMenuNavigation, MENU_ITEM_SELECTOR } from '../src/menu'
 
 describe('createMenuNavigation initial focus', () => {
     beforeEach(() => vi.useFakeTimers())
@@ -134,5 +134,19 @@ describe('createMenuNavigation initial focus', () => {
         } finally {
             cleanup()
         }
+    })
+})
+
+describe('MENU_ITEM_SELECTOR', () => {
+    it('matches the enabled menu items', () => {
+        const menu = document.createElement('div')
+        menu.innerHTML = `
+            <button role="menuitem" id="enabled"></button>
+            <button role="menuitem" disabled></button>
+            <div role="menuitem" aria-disabled="true"></div>
+            <button></button>
+        `
+
+        expect(Array.from(menu.querySelectorAll(MENU_ITEM_SELECTOR), (item) => item.id)).toEqual(['enabled'])
     })
 })
