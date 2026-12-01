@@ -186,6 +186,34 @@ function observeTopLayerElementResize(
     }
 }
 
+/**
+ * Determine whether the reference moves with the document when the page scrolls, because
+ * neither it nor an ancestor is fixed or sticky.
+ */
+function scrollsWithDocument(reference: HTMLElement): boolean {
+    for (let element: Element | null = reference; element; ) {
+        const { position } = getComputedStyle(element)
+
+        if (position === 'fixed' || position === 'sticky') {
+            return false
+        }
+
+        element = element.parentElement ?? ((element.getRootNode() as ShadowRoot).host || null)
+    }
+
+    return true
+}
+
+/**
+ * Choose how to position a popover without CSS anchors. Scripts move it after the page scrolls,
+ * so a fixed popover trails a frame behind scrolling that runs off the main thread, as in Safari.
+ * An absolute popover in the top layer is placed relative to the initial containing block, so it
+ * scrolls with the document by itself. A reference that stays in place keeps a fixed popover.
+ */
+function getManualPosition(reference: HTMLElement): 'absolute' | 'fixed' {
+    return scrollsWithDocument(reference) ? 'absolute' : 'fixed'
+}
+
 // Placement each auto-updated popover settled on, so later updates keep a flipped side.
 const autoUpdatedPopovers = new WeakSet<HTMLElement>()
 const settledPlacements = new WeakMap<HTMLElement, Placement>()
@@ -206,8 +234,10 @@ export function positionTopLayerPopover(
     } = options
     const viewport = getViewportRect()
     const maxWidth = Math.max(0, Math.floor(viewport.width - viewportMargin * 2))
+    const anchored = anchorPositioning && supportsTopLayerAnchorPositioning() && (!flip || supportsAnchorFlip())
+    let position = anchored ? 'fixed' : getManualPosition(reference)
 
-    setStyleProperty(floating.style, 'position', 'fixed')
+    setStyleProperty(floating.style, 'position', position)
     setStyleProperty(floating.style, 'box-sizing', 'border-box')
     setStyleProperty(floating.style, 'max-width', `${maxWidth}px`)
 
@@ -248,7 +278,7 @@ export function positionTopLayerPopover(
         return resolved
     }
 
-    if (anchorPositioning && supportsTopLayerAnchorPositioning() && (!flip || supportsAnchorFlip())) {
+    if (anchored) {
         let resolvedPlacement = placement
         if (flip) {
             if (matchReferenceWidth) {
@@ -299,9 +329,12 @@ export function positionTopLayerPopover(
 
             return { x: finalRect.left, y: finalRect.top, placement: resolvedPlacement }
         }
+
+        position = getManualPosition(reference)
     }
 
     detachAnchorPositioning(reference, floating)
+    setStyleProperty(floating.style, 'position', position)
 
     setStyleProperty(floating.style, 'inset', 'auto')
     setStyleProperty(floating.style, 'right', 'auto')
@@ -346,8 +379,12 @@ export function positionTopLayerPopover(
         viewportMargin,
     )
 
-    setStyleProperty(floating.style, 'left', `${Math.round(x)}px`)
-    setStyleProperty(floating.style, 'top', `${Math.round(y)}px`)
+    // The viewport coordinates become document coordinates for an absolute popover.
+    const scrollX = position === 'absolute' ? window.scrollX : 0
+    const scrollY = position === 'absolute' ? window.scrollY : 0
+
+    setStyleProperty(floating.style, 'left', `${Math.round(x + scrollX)}px`)
+    setStyleProperty(floating.style, 'top', `${Math.round(y + scrollY)}px`)
     setRenderedSide(floating, resolvedSide)
 
     return { x, y, placement: resolvedPlacement }

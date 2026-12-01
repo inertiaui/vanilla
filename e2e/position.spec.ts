@@ -1399,3 +1399,47 @@ test('computePosition keeps floating elements clear of classic page scrollbars',
         await browser.close()
     }
 })
+
+for (const container of ['static', 'fixed', 'sticky']) {
+    test(`top-layer popovers without CSS anchors stay on a ${container} reference while the page scrolls`, async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async (container) => {
+            const modulePath = '/src/index.ts'
+            const { positionTopLayerPopover } = await import(modulePath)
+            const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const wrapper = document.createElement('div')
+            wrapper.style.cssText = `position:${container};top:200px;left:100px;height:30px`
+            const reference = document.createElement('button')
+            reference.style.cssText = 'width:150px;height:30px'
+            const spacer = document.createElement('div')
+            spacer.style.height = '3000px'
+            const floating = document.createElement('div')
+            floating.setAttribute('popover', 'manual')
+            floating.style.cssText = 'width:80px;height:40px;padding:0;border:0'
+            wrapper.append(reference)
+            document.body.append(wrapper, spacer, floating)
+            floating.showPopover()
+            scrollTo(0, 100)
+            await frame()
+
+            positionTopLayerPopover(reference, floating, {
+                placement: 'bottom-start',
+                offset: 4,
+                anchorPositioning: false,
+            })
+            const gap = () => floating.getBoundingClientRect().top - reference.getBoundingClientRect().bottom
+            const before = gap()
+
+            // No update runs after this scroll, so the popover must follow the reference by itself.
+            scrollTo(0, 250)
+            await frame()
+
+            return { before, after: gap(), position: floating.style.position }
+        }, container)
+
+        expect(result.before).toBeCloseTo(4, 0)
+        expect(result.after).toBeCloseTo(4, 0)
+        expect(result.position).toBe(container === 'static' ? 'absolute' : 'fixed')
+    })
+}
