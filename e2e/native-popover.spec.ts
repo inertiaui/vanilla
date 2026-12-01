@@ -82,13 +82,19 @@ test.describe('createNativePopoverDisclosure', () => {
         await expect(page.locator('#native-open-value')).toHaveText('false')
 
         await page.click('#reference')
+
+        // The popover follows window scrolling by itself, so resize the reference instead.
+        const resizeReference = (width: number) =>
+            page.evaluate((width) => (document.getElementById('reference')!.style.width = `${width}px`), width)
+
+        await resizeReference(240)
+        await expect.poll(() => page.evaluate(() => window.nativePopoverDemo.metrics().widthDelta)).toBeLessThan(2)
+
         await page.click('#cleanup-btn')
-
-        const beforeScroll = await page.evaluate(() => window.nativePopoverDemo.metrics())
-        await page.evaluate(() => window.scrollBy(0, 120))
+        await resizeReference(320)
         await page.waitForTimeout(100)
-        const afterScroll = await page.evaluate(() => window.nativePopoverDemo.metrics())
 
-        expect(Math.abs(afterScroll.gap - beforeScroll.gap)).toBeGreaterThan(60)
+        expect(await page.evaluate(() => document.getElementById('popover')!.matches(':popover-open'))).toBe(true)
+        expect((await page.evaluate(() => window.nativePopoverDemo.metrics())).widthDelta).toBeGreaterThan(60)
     })
 })

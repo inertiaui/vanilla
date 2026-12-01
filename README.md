@@ -865,7 +865,9 @@ if (supportsTopLayerAnchorPositioning()) {
 
 ### positionTopLayerPopover
 
-Position a native top-layer popover (`popover="manual"` or `popover="auto"`) relative to a reference element. This helper uses CSS Anchor Positioning when available and falls back to manual fixed positioning.
+Position a native top-layer popover (`popover="manual"` or `popover="auto"`) relative to a reference element. This helper uses CSS Anchor Positioning when available and falls back to manual positioning.
+
+Without CSS anchors, an open native popover uses absolute positioning so it scrolls with the document without waiting for a script update. A reference that is fixed or sticky, or sits inside such an ancestor (including through a shadow DOM slot), keeps a fixed popover. Panels outside the native top layer also keep fixed positioning. The returned `x` and `y` are always viewport coordinates.
 
 ```typescript
 import { positionTopLayerPopover } from '@inertiaui/vanilla'
@@ -896,7 +898,7 @@ The helper also sets safe overflow styles (`max-width`, `max-height`, `overflow`
 
 When CSS Anchor Positioning is available but the rendered top-layer rectangle
 still overflows the viewport, the helper automatically switches to the same
-manual fixed-positioning fallback used when anchors are unavailable.
+manual positioning fallback used when anchors are unavailable.
 
 #### Rendered Side
 

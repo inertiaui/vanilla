@@ -10,6 +10,51 @@ declare global {
     }
 }
 
+test('fallback controller keeps a panel aligned inside a positioned container', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const modulePath = '/src/index.ts'
+        const { createPopoverController } = await import(modulePath)
+        const showPopover = HTMLElement.prototype.showPopover
+        delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover
+        const wrapper = document.createElement('div')
+        wrapper.style.cssText = 'position:relative;margin:100px 0 0 100px;width:500px;height:300px'
+        const reference = document.createElement('button')
+        reference.style.cssText = 'width:100px;height:30px'
+        const panel = document.createElement('div')
+        panel.style.cssText = 'width:120px;height:50px'
+        wrapper.append(reference, panel)
+        document.body.append(wrapper)
+        const controller = createPopoverController({
+            reference: () => reference,
+            popover: () => panel,
+            position: { placement: 'bottom-start', offset: 8 },
+        })
+
+        try {
+            controller.open()
+            controller.mount()
+            const ref = reference.getBoundingClientRect()
+            const rect = panel.getBoundingClientRect()
+
+            return {
+                native: controller.native,
+                position: panel.style.position,
+                gap: rect.top - ref.bottom,
+                alignment: rect.left - ref.left,
+            }
+        } finally {
+            controller.cleanup()
+            wrapper.remove()
+            HTMLElement.prototype.showPopover = showPopover
+        }
+    })
+
+    expect(result.native).toBe(false)
+    expect(result.position).toBe('fixed')
+    expect(result.gap).toBeCloseTo(8, 0)
+    expect(result.alignment).toBeCloseTo(0, 0)
+})
+
 for (const fallback of [false, true]) {
     test.describe(fallback ? 'fallback controller' : 'native controller', () => {
         test.beforeEach(async ({ page }) => {
