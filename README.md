@@ -122,7 +122,7 @@ cleanup()
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `initialFocus` | `boolean` | `true` | Focus first element immediately |
+| `initialFocus` | `boolean` | `true` | Move focus into the container on the next frame |
 | `initialFocusElement` | `HTMLElement \| null` | `null` | Specific element to focus initially |
 | `returnFocus` | `boolean` | `true` | Return focus to previous element on cleanup |
 
@@ -133,7 +133,7 @@ The focus trap:
 - Listens for Tab key and wraps focus at container boundaries
 - Prevents focus from leaving the container via Tab or Shift+Tab
 - Catches focus that escapes (e.g., via mouse click outside)
-- Optionally focuses the first focusable element on creation
+- Optionally moves focus into the container on creation: to `initialFocusElement` when given, else it keeps focus that is already inside the container, else it focuses the first focusable `[autofocus]` element, else the first focusable element
 - Optionally returns focus to the previously focused element on cleanup
 - Supports nesting: when multiple traps are active, only the most recently created trap receives focus. Cleaning up the inner trap restores the outer trap.
 

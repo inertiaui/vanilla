@@ -172,6 +172,28 @@ function handleTrapFocusIn(event: FocusEvent) {
     }
 }
 
+/**
+ * Moves focus into a container that just opened: the given element, else whatever the container
+ * already focused itself (such as an input with autofocus), else an [autofocus] element, else the
+ * first focusable element.
+ */
+export function focusInitialElement(container: HTMLElement, preferred: HTMLElement | null = null): void {
+    if (preferred && container.contains(preferred)) {
+        preferred.focus()
+        return
+    }
+
+    const active = container.ownerDocument.activeElement
+    if (active !== container && container.contains(active)) {
+        return
+    }
+
+    const autofocus = Array.from(container.querySelectorAll<HTMLElement>('[autofocus]')).find((element) =>
+        element.matches(FOCUSABLE_SELECTORS),
+    )
+    ;(autofocus ?? container.querySelector<HTMLElement>(FOCUSABLE_SELECTORS))?.focus()
+}
+
 export function createFocusTrap(container: HTMLElement, options: FocusTrapOptions = {}): CleanupFunction {
     const { initialFocus = true, initialFocusElement = null, returnFocus = true } = options
     const previouslyFocused = document.activeElement as HTMLElement | null
@@ -227,11 +249,7 @@ export function createFocusTrap(container: HTMLElement, options: FocusTrapOption
             if (focusTrapStack[focusTrapStack.length - 1] !== entry) {
                 return
             }
-            if (initialFocusElement && container.contains(initialFocusElement)) {
-                initialFocusElement.focus()
-            } else {
-                container.querySelector<HTMLElement>(FOCUSABLE_SELECTORS)?.focus()
-            }
+            focusInitialElement(container, initialFocusElement)
         })
     }
 
