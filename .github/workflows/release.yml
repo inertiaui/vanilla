@@ -1,0 +1,84 @@
+name: Release
+
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: 'Version, such as 1.2.3 or 1.2.3-beta1 (no leading v)'
+                required: true
+                type: string
+
+permissions: {}
+
+jobs:
+    release:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+
+        permissions:
+            actions: write
+            contents: write
+
+        env:
+            VERSION: ${{ inputs.version }}
+            GH_TOKEN: ${{ github.token }}
+
+        steps:
+            - name: Harden runner
+              uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+              with:
+                  egress-policy: audit
+
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Check version, branch, and CI
+              run: |
+                  if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+                      echo "::error::Invalid version $VERSION, expected X.Y.Z or X.Y.Z-suffix without a leading v"
+                      exit 1
+                  fi
+
+                  if [ "$GITHUB_REF" != refs/heads/main ]; then
+                      echo "::error::Releases must be cut from main, not $GITHUB_REF_NAME"
+                      exit 1
+                  fi
+
+                  if git ls-remote --tags --exit-code origin "refs/tags/$VERSION" >/dev/null; then
+                      echo "::error::Tag $VERSION already exists"
+                      exit 1
+                  fi
+
+                  runs=$(gh run list --commit "$GITHUB_SHA" --event push --json workflowName,status,conclusion)
+                  jq -r '.[] | "\(.workflowName): \(if .status == "completed" then .conclusion else .status end)"' <<<"$runs"
+
+                  if ! jq -e 'length > 0 and all(.conclusion == "success")' <<<"$runs" >/dev/null; then
+                      echo "::error::CI has not passed on ${GITHUB_SHA::7}, wait for it to finish or fix it first"
+                      exit 1
+                  fi
+
+            - name: Commit, tag, and push
+              run: |
+                  npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+                  if ! git diff --quiet package.json; then
+                      git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                          commit --author 'Pascal Baljet <pascal@pascalbaljet.nl>' -m "$VERSION" package.json
+                  fi
+
+                  git tag "$VERSION"
+                  gh auth setup-git
+                  git push --atomic origin HEAD:main "refs/tags/$VERSION"
+
+            - name: Create GitHub release
+              run: |
+                  flags=(--title "$VERSION" --generate-notes)
+                  [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
+                  gh release create "$VERSION" "${flags[@]}"
+
+            # A release created with GITHUB_TOKEN does not trigger the release event,
+            # and npm trusted publishing only accepts publish-to-npm.yml, so dispatch it.
+            - name: Start Publish to NPM
+              run: gh workflow run publish-to-npm.yml --ref "$VERSION"
