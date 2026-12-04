@@ -1,4 +1,4 @@
-import { createFocusTrap, lockScroll, markAriaHidden, markInert } from '../src/dialog'
+import { createFocusTrap, lockScroll, markAriaHidden, markInert, type FocusTrapOptions } from '../src/dialog'
 
 describe('dialog accessibility state', () => {
     afterEach(() => {
@@ -489,5 +489,197 @@ describe('dialog controller stack cleanup', () => {
             controllers.forEach((controller) => controller.cleanup())
             elements.forEach(({ dialog }) => dialog.remove())
         }
+    })
+})
+
+describe('initial focus', () => {
+    let cleanup: (() => void) | undefined
+    afterEach(() => {
+        cleanup?.()
+        cleanup = undefined
+        document.body.innerHTML = ''
+    })
+
+    async function trapAfterFrame(container: HTMLElement, options: FocusTrapOptions = {}) {
+        cleanup = createFocusTrap(container, { returnFocus: false, ...options })
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+    }
+
+    it.each([undefined, true])(
+        'keeps existing focus only when opted in (preferAutofocus=%s)',
+        async (preferAutofocus) => {
+            const container = document.createElement('div')
+            container.innerHTML = '<button>Close</button><input autofocus><textarea></textarea>'
+            document.body.append(container)
+            const textarea = container.querySelector('textarea')!
+            textarea.focus()
+            await trapAfterFrame(container, { preferAutofocus })
+            expect(document.activeElement).toBe(preferAutofocus ? textarea : container.querySelector('button'))
+        },
+    )
+
+    it('prefers an autofocus element over the first focusable element', async () => {
+        const container = document.createElement('div')
+        container.innerHTML = '<button>Close</button><input disabled autofocus><input autofocus>'
+        document.body.append(container)
+        await trapAfterFrame(container, { preferAutofocus: true })
+        expect(document.activeElement).toBe(container.querySelectorAll('input')[1])
+    })
+
+    it('prefers the given element over focus already inside the container', async () => {
+        const container = document.createElement('div')
+        container.innerHTML = '<button>Close</button><input>'
+        document.body.append(container)
+        container.querySelector('input')!.focus()
+        await trapAfterFrame(container, {
+            initialFocusElement: container.querySelector('button'),
+            preferAutofocus: true,
+        })
+        expect(document.activeElement).toBe(container.querySelector('button'))
+    })
+
+    it('falls back to the first focusable element', async () => {
+        const container = document.createElement('div')
+        container.innerHTML = '<span>Text</span><button>Close</button><input>'
+        const outside = document.createElement('button')
+        document.body.append(outside, container)
+        outside.focus()
+        await trapAfterFrame(container, { preferAutofocus: true })
+        expect(document.activeElement).toBe(container.querySelector('button'))
+    })
+})
+
+describe('dialog controller modes', () => {
+    afterEach(() => {
+        document.body.innerHTML = ''
+        vi.restoreAllMocks()
+    })
+
+    function setup(tag: 'dialog' | 'div') {
+        const page = document.createElement('main')
+        page.innerHTML = '<button>Page</button>'
+        const dialog = document.createElement(tag)
+        const panel = document.createElement('div')
+        panel.innerHTML = '<button>Close</button>'
+        dialog.append(panel)
+        document.body.append(page, dialog)
+        return { page, dialog, panel }
+    }
+
+    it('uses a div-based dialog when native is false', async () => {
+        const { createDialogController } = await import('../src/modalDialog')
+        const { page, dialog, panel } = setup('div')
+        const onCancel = vi.fn()
+        const controller = createDialogController({ dialog: () => dialog, panel: () => panel, native: false, onCancel })
+        expect(controller.native).toBe(false)
+        controller.open()
+        controller.mount()
+        try {
+            expect(page.inert).toBe(true)
+            expect(document.body.style.overflow).toBe('hidden')
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+            expect(onCancel).toHaveBeenCalledTimes(1)
+        } finally {
+            await controller.close()
+        }
+        expect(page.inert).toBe(false)
+    })
+
+    it.each([true, false])('keeps the page interactive when modal is false (native=%s)', async (native) => {
+        const { createDialogController } = await import('../src/modalDialog')
+        const { page, dialog, panel } = setup(native ? 'dialog' : 'div')
+        const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal')
+        const show = vi.spyOn(HTMLDialogElement.prototype, 'show')
+        const contexts: unknown[] = []
+        const controller = createDialogController({
+            dialog: () => dialog,
+            panel: () => panel,
+            native,
+            modal: false,
+            onMount: (context) => void contexts.push(context.modal),
+        })
+        const overflow = document.body.style.overflow
+        controller.open()
+        controller.mount()
+        try {
+            expect(contexts).toEqual([false])
+            expect(showModal).not.toHaveBeenCalled()
+            expect(show).toHaveBeenCalledTimes(native ? 1 : 0)
+            expect(page.inert).toBe(false)
+            expect(document.body.style.overflow).toBe(overflow)
+            const pageButton = page.querySelector('button')!
+            pageButton.focus()
+            expect(document.activeElement).toBe(pageButton)
+        } finally {
+            await controller.close()
+        }
+    })
+
+    it('closes a non-modal dialog on Escape only while focus is inside it', async () => {
+        const { createDialogController } = await import('../src/modalDialog')
+        const base = setup('dialog')
+        const top = setup('dialog')
+        const baseCancel = vi.fn()
+        const topCancel = vi.fn()
+        const baseController = createDialogController({
+            dialog: () => base.dialog,
+            panel: () => base.panel,
+            onCancel: baseCancel,
+        })
+        const topController = createDialogController({
+            dialog: () => top.dialog,
+            panel: () => top.panel,
+            modal: false,
+            onCancel: topCancel,
+        })
+        baseController.open()
+        baseController.mount()
+        topController.open()
+        topController.mount()
+        const escape = (target: Element) => {
+            const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+            target.dispatchEvent(event)
+            return event
+        }
+        try {
+            const outside = escape(document.body)
+            expect(topCancel).not.toHaveBeenCalled()
+            expect(outside.defaultPrevented).toBe(false)
+            const inside = escape(top.panel.querySelector('button')!)
+            expect(topCancel).toHaveBeenCalledTimes(1)
+            expect(inside.defaultPrevented).toBe(true)
+        } finally {
+            await topController.close()
+            await baseController.close()
+        }
+    })
+
+    it('returns focus from a non-modal dialog only when it still holds focus', async () => {
+        const { createDialogController } = await import('../src/modalDialog')
+        const { page, dialog, panel } = setup('div')
+        const trigger = page.querySelector('button')!
+        const other = document.createElement('input')
+        document.body.append(other)
+        const controller = createDialogController({
+            dialog: () => dialog,
+            panel: () => panel,
+            native: false,
+            modal: false,
+        })
+        trigger.focus()
+        controller.open()
+        controller.mount()
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        expect(document.activeElement).toBe(panel.querySelector('button'))
+        other.focus()
+        await controller.close()
+        expect(document.activeElement).toBe(other)
+
+        trigger.focus()
+        controller.open()
+        controller.mount()
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        await controller.close()
+        expect(document.activeElement).toBe(trigger)
     })
 })

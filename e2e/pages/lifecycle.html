@@ -48,7 +48,9 @@
                 animate,
                 cancelAnimations,
             } from '../../src/index.ts'
-            const fallback = new URL(location.href).searchParams.has('fallback')
+            const params = new URL(location.href).searchParams
+            const nonModal = params.get('nonModal')
+            const fallback = params.has('fallback')
             if (fallback) {
                 delete HTMLElement.prototype.showPopover
                 Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { value: undefined })
@@ -104,6 +106,7 @@
                 const controller = createDialogController({
                     dialog: () => element,
                     panel: () => panel,
+                    modal: name !== nonModal,
                     onOpenChange(open) {
                         queueMicrotask(() => {
                             if (!controller.isOpen) {
@@ -117,13 +120,15 @@
                             element.id = name
                             element.className = 'modal'
                             element.role = 'dialog'
-                            element.setAttribute('aria-modal', 'true')
+                            if (name !== nonModal) element.setAttribute('aria-modal', 'true')
                             panel = document.createElement('div')
                             panel.innerHTML = `<button class="cancel">Cancel ${name}</button>`
                             panel.querySelector('button').onclick = () => controller.close()
                             if (name === 'outer') panel.append(scope)
                             element.append(panel)
-                            document.body.append(element)
+                            const host =
+                                nonModal && name === 'inner' ? document.querySelector('#outer > div') : document.body
+                            host.append(element)
                             controller.mount()
                         })
                     },

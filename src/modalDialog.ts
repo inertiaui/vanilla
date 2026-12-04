@@ -1,14 +1,31 @@
-import { createFocusTrap, lockScroll, markInert, onEscapeKey, type CleanupFunction } from './dialog'
+import {
+    createFocusTrap,
+    focusInitialElement,
+    lockScroll,
+    markInert,
+    onEscapeKey,
+    type CleanupFunction,
+} from './dialog'
 
 export interface DialogMountContext {
     dialog: HTMLElement
     panel: HTMLElement
     native: boolean
+    modal?: boolean
 }
 
 export interface DialogControllerOptions {
     dialog: () => HTMLElement | null
     panel: () => HTMLElement | null
+    /** Set to false to use a div-based dialog even where `<dialog>` is supported. */
+    native?: boolean
+    /**
+     * Set to false to keep the page interactive: no scroll lock, inert page, or focus trap,
+     * and Escape only closes the dialog while focus is inside it. Read on every mount.
+     */
+    modal?: boolean
+    /** Keep focus inside a div-based dialog or prefer its autofocus control on mount. */
+    preferAutofocus?: boolean
     onOpenChange?: (open: boolean) => void
     onCancel?: () => void
     onMount?: (context: DialogMountContext) => CleanupFunction | void
@@ -24,34 +41,38 @@ export interface DialogController {
     cleanup: CleanupFunction
 }
 
-const dialogs: object[] = []
+const modalDialogs: HTMLElement[] = []
 
 /** Controls modal behavior while the consumer owns rendering and transitions. */
 export function createDialogController(options: DialogControllerOptions): DialogController {
     const native =
-        typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototype.showModal === 'function'
-    const entry = {}
+        options.native !== false &&
+        typeof HTMLDialogElement !== 'undefined' &&
+        typeof HTMLDialogElement.prototype.showModal === 'function'
     let open = false
     let closing = false
     let revision = 0
     let mounted: HTMLElement | null = null
+    let modal = true
     let previousFocus: HTMLElement | null = null
     let cleanups: CleanupFunction[] = []
 
     function cleanup() {
         revision++
         closing = false
-        const top = dialogs[dialogs.length - 1] === entry
+        const top = modal && modalDialogs[modalDialogs.length - 1] === mounted
         if (top) {
-            dialogs.pop()
-        } else {
-            const index = dialogs.indexOf(entry)
-            if (index !== -1) dialogs.splice(index, 1)
+            modalDialogs.pop()
+        } else if (modal && mounted) {
+            const index = modalDialogs.indexOf(mounted)
+            if (index !== -1) modalDialogs.splice(index, 1)
         }
+        // A non-modal dialog only hands focus back when it still holds it.
+        const restoreFocus = modal ? !native && top : !!mounted?.contains(mounted.ownerDocument.activeElement)
         cleanups.forEach((cleanup) => cleanup())
         cleanups = []
         if (native && (mounted as HTMLDialogElement | null)?.open) (mounted as HTMLDialogElement).close()
-        if (!native && top && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
+        if (restoreFocus && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
         previousFocus = null
         mounted = null
     }
@@ -78,14 +99,8 @@ export function createDialogController(options: DialogControllerOptions): Dialog
         options.onOpenChange?.(false)
     }
 
-    function mount() {
-        const dialog = options.dialog()
-        const panel = options.panel()
-        if (!open || !dialog || !panel) return
-        cleanup()
-        mounted = dialog
-        previousFocus = dialog.ownerDocument.activeElement as HTMLElement | null
-        dialogs.push(entry)
+    function mountModal(dialog: HTMLElement, panel: HTMLElement) {
+        modalDialogs.push(dialog)
         cleanups.push(lockScroll())
 
         if (native) {
@@ -96,26 +111,66 @@ export function createDialogController(options: DialogControllerOptions): Dialog
             dialog.addEventListener('cancel', cancel)
             cleanups.push(() => dialog.removeEventListener('cancel', cancel))
             ;(dialog as HTMLDialogElement).showModal()
-        } else {
-            // Inert only siblings along the ancestry, never an ancestor containing the dialog.
-            for (let current: HTMLElement | null = dialog; current?.parentElement; current = current.parentElement) {
-                for (const sibling of Array.from(current.parentElement.children)) {
-                    if (sibling !== current && sibling instanceof HTMLElement) cleanups.push(markInert(sibling))
-                }
-                if (current.parentElement === dialog.ownerDocument.body) break
-            }
-            cleanups.push(createFocusTrap(panel, { returnFocus: false }))
-            cleanups.push(
-                onEscapeKey((event) => {
-                    if (event.defaultPrevented || dialogs[dialogs.length - 1] !== entry) return
-                    event.preventDefault()
-                    event.stopPropagation()
-                    options.onCancel?.()
-                }),
-            )
+            return
         }
 
-        const release = options.onMount?.({ dialog, panel, native })
+        // Inert only siblings along the ancestry, never an ancestor containing the dialog.
+        for (let current: HTMLElement | null = dialog; current?.parentElement; current = current.parentElement) {
+            for (const sibling of Array.from(current.parentElement.children)) {
+                if (sibling !== current && sibling instanceof HTMLElement) cleanups.push(markInert(sibling))
+            }
+            if (current.parentElement === dialog.ownerDocument.body) break
+        }
+        cleanups.push(createFocusTrap(panel, { preferAutofocus: options.preferAutofocus, returnFocus: false }))
+        cleanups.push(
+            onEscapeKey((event) => {
+                if (event.defaultPrevented || modalDialogs[modalDialogs.length - 1] !== dialog) return
+                event.preventDefault()
+                event.stopPropagation()
+                options.onCancel?.()
+            }),
+        )
+    }
+
+    function mountNonModal(dialog: HTMLElement, panel: HTMLElement) {
+        const keydown = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.defaultPrevented) return
+            // A nested modal handles Escape later, on the document or through a native cancel event.
+            const topModal = modalDialogs[modalDialogs.length - 1]
+            const nearestDialog = event.composedPath().find((target) => target === dialog || target === topModal)
+            if (nearestDialog !== dialog) return
+            event.preventDefault()
+            event.stopPropagation()
+            options.onCancel?.()
+        }
+        dialog.addEventListener('keydown', keydown)
+        cleanups.push(() => dialog.removeEventListener('keydown', keydown))
+
+        if (native) {
+            ;(dialog as HTMLDialogElement).show()
+            return
+        }
+
+        const frame = requestAnimationFrame(() => focusInitialElement(panel, options.preferAutofocus))
+        cleanups.push(() => cancelAnimationFrame(frame))
+    }
+
+    function mount() {
+        const dialog = options.dialog()
+        const panel = options.panel()
+        if (!open || !dialog || !panel) return
+        cleanup()
+        mounted = dialog
+        modal = options.modal !== false
+        previousFocus = dialog.ownerDocument.activeElement as HTMLElement | null
+
+        if (modal) {
+            mountModal(dialog, panel)
+        } else {
+            mountNonModal(dialog, panel)
+        }
+
+        const release = options.onMount?.({ dialog, panel, native, modal })
         if (release) cleanups.push(release)
         void options.transition?.(true)
     }

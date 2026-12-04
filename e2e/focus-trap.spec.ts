@@ -48,6 +48,36 @@ test.describe('createFocusTrap', () => {
         await expect(page.locator('#d1-first')).toBeFocused()
     })
 
+    test('div-based dialogs honor preferAutofocus and skip controls that cannot take focus', async ({ page }) => {
+        const targets = await page.evaluate(async () => {
+            const modulePath = '/src/index.ts'
+            const { createDialogController } = await import(modulePath)
+            const dialog = document.createElement('div')
+            dialog.innerHTML = '<button id="first">Close</button><input hidden autofocus><input id="field" autofocus>'
+            document.body.append(dialog)
+            const targets: string[] = []
+            for (const modal of [true, false]) {
+                for (const preferAutofocus of [false, true]) {
+                    document.querySelector<HTMLButtonElement>('#outside-btn')!.focus()
+                    const controller = createDialogController({
+                        dialog: () => dialog,
+                        panel: () => dialog,
+                        native: false,
+                        modal,
+                        preferAutofocus,
+                    })
+                    controller.open()
+                    controller.mount()
+                    await new Promise(requestAnimationFrame)
+                    targets.push(document.activeElement!.id)
+                    await controller.close()
+                }
+            }
+            return targets
+        })
+        expect(targets).toEqual(['first', 'field', 'first', 'field'])
+    })
+
     test('Tab wraps from last to first', async ({ page }) => {
         await page.click('#open-dialog-btn')
         await expect(page.locator('#d1-first')).toBeFocused()
