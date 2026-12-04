@@ -1,4 +1,4 @@
-import { createFocusTrap, lockScroll, markAriaHidden, markInert } from '../src/dialog'
+import { createFocusTrap, lockScroll, markAriaHidden, markInert, type FocusTrapOptions } from '../src/dialog'
 
 describe('dialog accessibility state', () => {
     afterEach(() => {
@@ -500,26 +500,29 @@ describe('initial focus', () => {
         document.body.innerHTML = ''
     })
 
-    async function trapAfterFrame(container: HTMLElement, initialFocusElement: HTMLElement | null = null) {
-        cleanup = createFocusTrap(container, { returnFocus: false, initialFocusElement })
+    async function trapAfterFrame(container: HTMLElement, options: FocusTrapOptions = {}) {
+        cleanup = createFocusTrap(container, { returnFocus: false, ...options })
         await new Promise((resolve) => requestAnimationFrame(resolve))
     }
 
-    it('keeps focus that is already inside the container', async () => {
-        const container = document.createElement('div')
-        container.innerHTML = '<button>Close</button><input>'
-        document.body.append(container)
-        const input = container.querySelector('input')!
-        input.focus()
-        await trapAfterFrame(container)
-        expect(document.activeElement).toBe(input)
-    })
+    it.each([undefined, true])(
+        'keeps existing focus only when opted in (preferAutofocus=%s)',
+        async (preferAutofocus) => {
+            const container = document.createElement('div')
+            container.innerHTML = '<button>Close</button><input autofocus><textarea></textarea>'
+            document.body.append(container)
+            const textarea = container.querySelector('textarea')!
+            textarea.focus()
+            await trapAfterFrame(container, { preferAutofocus })
+            expect(document.activeElement).toBe(preferAutofocus ? textarea : container.querySelector('button'))
+        },
+    )
 
     it('prefers an autofocus element over the first focusable element', async () => {
         const container = document.createElement('div')
         container.innerHTML = '<button>Close</button><input disabled autofocus><input autofocus>'
         document.body.append(container)
-        await trapAfterFrame(container)
+        await trapAfterFrame(container, { preferAutofocus: true })
         expect(document.activeElement).toBe(container.querySelectorAll('input')[1])
     })
 
@@ -528,7 +531,10 @@ describe('initial focus', () => {
         container.innerHTML = '<button>Close</button><input>'
         document.body.append(container)
         container.querySelector('input')!.focus()
-        await trapAfterFrame(container, container.querySelector('button'))
+        await trapAfterFrame(container, {
+            initialFocusElement: container.querySelector('button'),
+            preferAutofocus: true,
+        })
         expect(document.activeElement).toBe(container.querySelector('button'))
     })
 
@@ -538,7 +544,7 @@ describe('initial focus', () => {
         const outside = document.createElement('button')
         document.body.append(outside, container)
         outside.focus()
-        await trapAfterFrame(container)
+        await trapAfterFrame(container, { preferAutofocus: true })
         expect(document.activeElement).toBe(container.querySelector('button'))
     })
 })

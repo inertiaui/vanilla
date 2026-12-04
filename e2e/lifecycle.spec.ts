@@ -153,6 +153,31 @@ for (const fallback of [false, true]) {
             await expect(page.locator('#outer')).toHaveCount(0)
             await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden')
         })
+
+        for (const nonModal of ['outer', 'inner']) {
+            test(`Escape cancels the focused nested dialog when the ${nonModal} dialog is non-modal`, async ({
+                page,
+            }) => {
+                await page.goto(`/e2e/pages/lifecycle.html?nonModal=${nonModal}${fallback ? '&fallback' : ''}`)
+                await page.locator('#open-dialog').click()
+                const outerButton = page.locator('#outer > div > .cancel')
+                await expect(outerButton).toBeFocused()
+                await page.evaluate(() => window.lifecycle.inner.controller.open())
+                await expect(page.locator('#inner .cancel')).toBeFocused()
+
+                await page.keyboard.press('Escape')
+                await expect(page.locator('#inner')).toHaveCount(0)
+                await expect(outerButton).toBeFocused()
+                if (nonModal === 'outer') {
+                    await page.locator('#outside').focus()
+                    await page.keyboard.press('Escape')
+                    await expect(outerButton).toBeVisible()
+                    await outerButton.focus()
+                }
+                await page.keyboard.press('Escape')
+                await expect(page.locator('#outer')).toHaveCount(0)
+            })
+        }
     })
 }
 

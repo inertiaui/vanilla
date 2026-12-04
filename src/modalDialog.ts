@@ -11,7 +11,7 @@ export interface DialogMountContext {
     dialog: HTMLElement
     panel: HTMLElement
     native: boolean
-    modal: boolean
+    modal?: boolean
 }
 
 export interface DialogControllerOptions {
@@ -24,6 +24,8 @@ export interface DialogControllerOptions {
      * and Escape only closes the dialog while focus is inside it. Read on every mount.
      */
     modal?: boolean
+    /** Keep focus inside a div-based dialog or prefer its autofocus control on mount. */
+    preferAutofocus?: boolean
     onOpenChange?: (open: boolean) => void
     onCancel?: () => void
     onMount?: (context: DialogMountContext) => CleanupFunction | void
@@ -39,7 +41,7 @@ export interface DialogController {
     cleanup: CleanupFunction
 }
 
-const dialogs: object[] = []
+const modalDialogs: HTMLElement[] = []
 
 /** Controls modal behavior while the consumer owns rendering and transitions. */
 export function createDialogController(options: DialogControllerOptions): DialogController {
@@ -47,7 +49,6 @@ export function createDialogController(options: DialogControllerOptions): Dialog
         options.native !== false &&
         typeof HTMLDialogElement !== 'undefined' &&
         typeof HTMLDialogElement.prototype.showModal === 'function'
-    const entry = {}
     let open = false
     let closing = false
     let revision = 0
@@ -59,12 +60,12 @@ export function createDialogController(options: DialogControllerOptions): Dialog
     function cleanup() {
         revision++
         closing = false
-        const top = dialogs[dialogs.length - 1] === entry
+        const top = modal && modalDialogs[modalDialogs.length - 1] === mounted
         if (top) {
-            dialogs.pop()
-        } else {
-            const index = dialogs.indexOf(entry)
-            if (index !== -1) dialogs.splice(index, 1)
+            modalDialogs.pop()
+        } else if (modal && mounted) {
+            const index = modalDialogs.indexOf(mounted)
+            if (index !== -1) modalDialogs.splice(index, 1)
         }
         // A non-modal dialog only hands focus back when it still holds it.
         const restoreFocus = modal ? !native && top : !!mounted?.contains(mounted.ownerDocument.activeElement)
@@ -99,7 +100,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
     }
 
     function mountModal(dialog: HTMLElement, panel: HTMLElement) {
-        dialogs.push(entry)
+        modalDialogs.push(dialog)
         cleanups.push(lockScroll())
 
         if (native) {
@@ -120,10 +121,10 @@ export function createDialogController(options: DialogControllerOptions): Dialog
             }
             if (current.parentElement === dialog.ownerDocument.body) break
         }
-        cleanups.push(createFocusTrap(panel, { returnFocus: false }))
+        cleanups.push(createFocusTrap(panel, { preferAutofocus: options.preferAutofocus, returnFocus: false }))
         cleanups.push(
             onEscapeKey((event) => {
-                if (event.defaultPrevented || dialogs[dialogs.length - 1] !== entry) return
+                if (event.defaultPrevented || modalDialogs[modalDialogs.length - 1] !== dialog) return
                 event.preventDefault()
                 event.stopPropagation()
                 options.onCancel?.()
@@ -134,6 +135,10 @@ export function createDialogController(options: DialogControllerOptions): Dialog
     function mountNonModal(dialog: HTMLElement, panel: HTMLElement) {
         const keydown = (event: KeyboardEvent) => {
             if (event.key !== 'Escape' || event.defaultPrevented) return
+            // A nested modal handles Escape later, on the document or through a native cancel event.
+            const topModal = modalDialogs[modalDialogs.length - 1]
+            const nearestDialog = event.composedPath().find((target) => target === dialog || target === topModal)
+            if (nearestDialog !== dialog) return
             event.preventDefault()
             event.stopPropagation()
             options.onCancel?.()
@@ -146,7 +151,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
             return
         }
 
-        const frame = requestAnimationFrame(() => focusInitialElement(panel))
+        const frame = requestAnimationFrame(() => focusInitialElement(panel, options.preferAutofocus))
         cleanups.push(() => cancelAnimationFrame(frame))
     }
 

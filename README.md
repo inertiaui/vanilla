@@ -124,6 +124,7 @@ cleanup()
 |--------|------|---------|-------------|
 | `initialFocus` | `boolean` | `true` | Move focus into the container on the next frame |
 | `initialFocusElement` | `HTMLElement \| null` | `null` | Specific element to focus initially |
+| `preferAutofocus` | `boolean` | `false` | Keep focus on an already focused descendant, otherwise prefer a focusable `[autofocus]` element |
 | `returnFocus` | `boolean` | `true` | Return focus to previous element on cleanup |
 
 #### Behavior
@@ -133,7 +134,7 @@ The focus trap:
 - Listens for Tab key and wraps focus at container boundaries
 - Prevents focus from leaving the container via Tab or Shift+Tab
 - Catches focus that escapes (e.g., via mouse click outside)
-- Optionally moves focus into the container on creation: to `initialFocusElement` when given, else it keeps focus that is already inside the container, else it focuses the first focusable `[autofocus]` element, else the first focusable element
+- Focuses the first focusable element by default. An explicit `initialFocusElement` inside the container takes precedence, even with `preferAutofocus` enabled.
 - Optionally returns focus to the previously focused element on cleanup
 - Supports nesting: when multiple traps are active, only the most recently created trap receives focus. Cleaning up the inner trap restores the outer trap.
 
@@ -1122,7 +1123,7 @@ Optional `onMount({ reference, popover, native })` can return a cleanup callback
 
 ## Dialog Controllers
 
-`createDialogController(options)` adds native modal behavior, or a focus-trapped fallback when `showModal` is unavailable. It balances scroll locks, restores focus, and restricts fallback Escape handling to the top dialog. The fallback marks siblings along the dialog ancestry inert, preserving accessibility of the dialog itself.
+`createDialogController(options)` opens a modal dialog by default. It locks scrolling and uses `showModal()` where available. The div-based fallback traps focus and makes the surrounding page inert. Pass `native: false` to use the fallback even in browsers that support `<dialog>`.
 
 ```ts
 import { createDialogController } from '@inertiaui/vanilla'
@@ -1141,9 +1142,15 @@ dialog.mount()
 await dialog.close()
 ```
 
-Use `<dialog>` when `native` is true. Otherwise render a container with `role="dialog"`, `aria-modal="true"`, a backdrop, and appropriate styles. Supply accessible labels in either case. The controller calls `onCancel` for Escape; the consumer decides whether to close, so controlled components can honor their existing cancellation contract.
+Div-based dialogs focus the first focusable element by default. To keep focus on an already focused descendant or honor an `autofocus` attribute, pass `preferAutofocus: true`. Native dialogs leave initial focus to the browser.
 
-`transition(visible)` and `onMount({ dialog, panel, native })` follow the same transition/cleanup contract as tooltips. Reopening during a closing transition keeps the dialog open. Call `cleanup()` before removing DOM or disposing the owner. It releases mounted behavior without changing logical `isOpen`, allowing framework effect replay. Call `close()` for an actual state change.
+Render `<dialog>` when `dialog.native` is true. Otherwise, render a container with `role="dialog"`. Give modal fallback dialogs `aria-modal="true"` and a backdrop. Supply an accessible label in either case.
+
+To leave the page interactive, pass `modal: false`. The controller reads this option on each mount. It uses `show()` for native dialogs and does not lock scrolling, trap focus, or make the page inert. Omit `aria-modal` and the blocking backdrop for non-modal dialogs.
+
+Escape calls `onCancel`; your callback decides whether to close. A non-modal dialog handles Escape only while focus is inside it. A nested modal handles its own Escape first.
+
+`transition(visible)` and `onMount({ dialog, panel, native, modal })` follow the same transition/cleanup contract as tooltips. Reopening during a closing transition keeps the dialog open. Call `cleanup()` before removing DOM or disposing the owner. It releases mounted behavior without changing logical `isOpen`, allowing framework effect replay. Call `close()` for an actual state change.
 
 ## Inline styles
 

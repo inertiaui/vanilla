@@ -100,6 +100,7 @@ function getLastFocusableElement(container: HTMLElement): HTMLElement | null {
 export interface FocusTrapOptions {
     initialFocus?: boolean
     initialFocusElement?: HTMLElement | null
+    preferAutofocus?: boolean
     returnFocus?: boolean
 }
 
@@ -172,14 +173,18 @@ function handleTrapFocusIn(event: FocusEvent) {
     }
 }
 
-/**
- * Moves focus into a container that just opened: the given element, else whatever the container
- * already focused itself (such as an input with autofocus), else an [autofocus] element, else the
- * first focusable element.
- */
-export function focusInitialElement(container: HTMLElement, preferred: HTMLElement | null = null): void {
+export function focusInitialElement(
+    container: HTMLElement,
+    preferAutofocus = false,
+    preferred?: HTMLElement | null,
+): void {
     if (preferred && container.contains(preferred)) {
         preferred.focus()
+        return
+    }
+
+    if (!preferAutofocus) {
+        container.querySelector<HTMLElement>(FOCUSABLE_SELECTORS)?.focus()
         return
     }
 
@@ -188,14 +193,17 @@ export function focusInitialElement(container: HTMLElement, preferred: HTMLEleme
         return
     }
 
-    const autofocus = Array.from(container.querySelectorAll<HTMLElement>('[autofocus]')).find((element) =>
-        element.matches(FOCUSABLE_SELECTORS),
-    )
-    ;(autofocus ?? container.querySelector<HTMLElement>(FOCUSABLE_SELECTORS))?.focus()
+    // A matching control may be hidden or inert. Try the next one if focus didn't move.
+    for (const selector of [`[autofocus]:is(${FOCUSABLE_SELECTORS})`, FOCUSABLE_SELECTORS]) {
+        for (const element of Array.from(container.querySelectorAll<HTMLElement>(selector))) {
+            element.focus()
+            if (container.ownerDocument.activeElement === element) return
+        }
+    }
 }
 
 export function createFocusTrap(container: HTMLElement, options: FocusTrapOptions = {}): CleanupFunction {
-    const { initialFocus = true, initialFocusElement = null, returnFocus = true } = options
+    const { initialFocus = true, initialFocusElement, preferAutofocus, returnFocus = true } = options
     const previouslyFocused = document.activeElement as HTMLElement | null
 
     const entry: FocusTrapEntry = { container }
@@ -249,7 +257,7 @@ export function createFocusTrap(container: HTMLElement, options: FocusTrapOption
             if (focusTrapStack[focusTrapStack.length - 1] !== entry) {
                 return
             }
-            focusInitialElement(container, initialFocusElement)
+            focusInitialElement(container, preferAutofocus, initialFocusElement)
         })
     }
 
