@@ -9,6 +9,25 @@
             body {
                 min-height: 2000px;
             }
+            #overlay {
+                position: fixed;
+                inset: 0;
+                background: rgb(15 23 42 / 0.4);
+                pointer-events: none;
+            }
+            #fixed-bar {
+                position: fixed;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                display: flex;
+                justify-content: flex-end;
+                padding: 0.5rem 1rem;
+                padding-right: calc(1rem + var(--iui-scroll-lock-gap, 0px));
+                border-top: 1px solid #e2e8f0;
+                background: #eef2ff;
+                font-size: 0.8125rem;
+            }
         </style>
     </head>
     <body>
@@ -20,13 +39,14 @@
             <h2>Lock / unlock</h2>
             <p class="hint">
                 Each Lock adds a reference. Scroll is only restored when all references are released. Try locking twice,
-                then unlocking step by step.
+                then unlocking step by step. While locked, the overlay covers the whole viewport, and the fixed bar
+                keeps its content in place with <code>--iui-scroll-lock-gap</code>.
             </p>
             <div class="btn-row">
                 <button id="lock-btn">Lock scroll</button>
                 <button id="unlock-btn">Unlock scroll</button>
                 <button id="set-overflow-auto">Set overflow to "auto" first</button>
-                <button id="set-scrollbar-gutter">Set scrollbar gutter first</button>
+                <button id="set-scrollbar-gutter">Reserve scrollbar gutter first</button>
             </div>
             <div class="status-row">
                 <span class="status"
@@ -36,14 +56,16 @@
                     ><span class="label">body.overflow:</span> <span class="value" id="overflow-value"></span
                 ></span>
                 <span class="status"
-                    ><span class="label">body.paddingRight:</span> <span class="value" id="padding-value"></span
+                    ><span class="label">html.paddingRight:</span> <span class="value" id="padding-value"></span
                 ></span>
                 <span class="status"
-                    ><span class="label">html.scrollbarGutter:</span>
-                    <span class="value" id="scrollbar-gutter-value"></span
+                    ><span class="label">--iui-scroll-lock-gap:</span> <span class="value" id="gap-value"></span
                 ></span>
             </div>
         </section>
+
+        <div id="fixed-bar"><span id="fixed-bar-item">Fixed bar</span></div>
+        <div id="overlay" class="hidden"></div>
 
         <script type="module">
             import { lockScroll } from '../../src/index.ts'
@@ -52,13 +74,15 @@
             const lockCount = document.getElementById('lock-count')
             const overflowValue = document.getElementById('overflow-value')
             const paddingValue = document.getElementById('padding-value')
-            const scrollbarGutterValue = document.getElementById('scrollbar-gutter-value')
+            const gapValue = document.getElementById('gap-value')
+            const overlay = document.getElementById('overlay')
 
             function updateDisplay() {
                 lockCount.textContent = String(cleanups.length)
                 overflowValue.textContent = document.body.style.overflow
-                paddingValue.textContent = document.body.style.paddingRight
-                scrollbarGutterValue.textContent = document.documentElement.style.scrollbarGutter
+                paddingValue.textContent = document.documentElement.style.paddingRight
+                gapValue.textContent = document.documentElement.style.getPropertyValue('--iui-scroll-lock-gap')
+                overlay.classList.toggle('hidden', cleanups.length === 0)
             }
 
             updateDisplay()
@@ -80,7 +104,7 @@
             })
 
             document.getElementById('set-scrollbar-gutter').addEventListener('click', () => {
-                document.documentElement.style.scrollbarGutter = 'stable both-edges'
+                document.documentElement.style.scrollbarGutter = 'stable'
                 updateDisplay()
             })
         </script>

@@ -68,8 +68,10 @@ unlock()
 The function:
 
 - Sets `document.body.style.overflow` to `'hidden'`
-- Uses `scrollbar-gutter: stable` when supported, otherwise adds body padding to compensate for scrollbar width
+- Pads the `<html>` element by the width of the scrollbar this removes, so the page content doesn't shift
 - Returns a cleanup function that can only unlock once
+
+Since the page loses its scrollbar, `position: fixed` overlays such as a `fixed inset-0` backdrop cover the whole viewport, including the strip where the scrollbar was. A page that reserves the gutter itself with `scrollbar-gutter: stable` on the `<html>` element keeps that gutter while locked, and gets no padding.
 
 ### Reference Counting
 
@@ -100,6 +102,28 @@ unlock() // Decrements count
 unlock() // No effect
 unlock() // No effect
 ```
+
+### Fixed Elements
+
+The padding keeps the page content in place, including `position: sticky` elements, but fixed elements are positioned against the viewport, which grows by the width of the removed scrollbar. A fixed header that spans the viewport grows with it, and an element anchored to the right edge moves to the right. While the lock pads the page, the `<html>` element has a `--iui-scroll-lock-gap` property with the width it added. To keep a fixed element in place, you may add this property to its padding or offset:
+
+```css
+.site-header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding-right: calc(1rem + var(--iui-scroll-lock-gap, 0px));
+}
+
+.help-button {
+    position: fixed;
+    right: calc(1rem + var(--iui-scroll-lock-gap, 0px));
+    bottom: 1rem;
+}
+```
+
+The property only exists while the lock pads the page, so keep the `0px` fallback. Overlays that should cover the whole viewport, such as backdrops, don't need it.
 
 ## Focus Management
 

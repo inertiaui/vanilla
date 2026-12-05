@@ -386,37 +386,33 @@ describe('deferred focus recovery ownership', () => {
 describe('scroll lock measurement', () => {
     afterEach(() => {
         vi.restoreAllMocks()
-        vi.unstubAllGlobals()
+        document.documentElement.style.paddingRight = ''
     })
 
-    it('does not measure scrollbar width when native gutter reservation is available', () => {
-        vi.stubGlobal('CSS', { supports: () => true })
-        const width = vi.spyOn(document.documentElement, 'clientWidth', 'get')
+    it('pads the html element by the width it gains once the overflow is hidden', () => {
+        const html = document.documentElement
+        html.style.paddingRight = '7px'
+        vi.spyOn(html, 'getBoundingClientRect').mockImplementation(
+            () => new DOMRect(0, 0, document.body.style.overflow === 'hidden' ? 1000 : 984.5, 0),
+        )
+        const releaseFirst = lockScroll()
+        const releaseSecond = lockScroll()
+        expect(html.style.paddingRight).toBe('22.5px')
+        expect(html.style.getPropertyValue('--iui-scroll-lock-gap')).toBe('15.5px')
+        releaseFirst()
+        expect(html.style.paddingRight).toBe('22.5px')
+        releaseSecond()
+        expect(html.style.paddingRight).toBe('7px')
+        expect(html.style.getPropertyValue('--iui-scroll-lock-gap')).toBe('')
+    })
+
+    it('leaves the padding alone when hiding the overflow removes no scrollbar', () => {
         const release = lockScroll()
         try {
             expect(document.body.style.overflow).toBe('hidden')
-            expect(width).not.toHaveBeenCalled()
+            expect(document.documentElement.getAttribute('style') ?? '').toBe('')
         } finally {
             release()
-        }
-    })
-
-    it('measures the fallback width before locking and restores existing padding', () => {
-        vi.stubGlobal('CSS', { supports: () => false })
-        const originalPadding = document.body.style.paddingRight
-        document.body.style.paddingRight = '7px'
-        const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => {
-            expect(document.body.style.overflow).not.toBe('hidden')
-            return window.innerWidth - 20
-        })
-        const release = lockScroll()
-        try {
-            expect(document.body.style.paddingRight).toBe('20px')
-            expect(width).toHaveBeenCalledTimes(1)
-        } finally {
-            release()
-            expect(document.body.style.paddingRight).toBe('7px')
-            document.body.style.paddingRight = originalPadding
         }
     })
 })

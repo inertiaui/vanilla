@@ -12,31 +12,27 @@ const FOCUSABLE_SELECTORS = [
 let scrollLockCount = 0
 let originalOverflow = ''
 let originalPaddingRight = ''
-let originalScrollbarGutter = ''
+
+const SCROLL_LOCK_GAP = '--iui-scroll-lock-gap'
 
 export type CleanupFunction = () => void
 
-function supportsScrollbarGutter(): boolean {
-    return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('scrollbar-gutter: stable')
-}
-
 export function lockScroll(): CleanupFunction {
     if (scrollLockCount === 0) {
+        const html = document.documentElement
         originalOverflow = document.body.style.overflow
-        originalPaddingRight = document.body.style.paddingRight
-        originalScrollbarGutter = document.documentElement.style.getPropertyValue('scrollbar-gutter')
+        originalPaddingRight = html.style.paddingRight
 
-        const canReserveScrollbarGutter = supportsScrollbarGutter()
-        const scrollbarWidth = canReserveScrollbarGutter ? 0 : window.innerWidth - document.documentElement.clientWidth
-
-        if (canReserveScrollbarGutter) {
-            document.documentElement.style.setProperty('scrollbar-gutter', 'stable')
-        }
-
+        // Hiding the overflow removes a classic scrollbar, unless the page reserves its gutter itself. Pad <html> by
+        // the width it gains, so the page stays put while fixed overlays cover the whole viewport, scrollbar included.
+        const paddingRight = parseFloat(getComputedStyle(html).paddingRight) || 0
+        const width = html.getBoundingClientRect().width
         document.body.style.overflow = 'hidden'
+        const gap = html.getBoundingClientRect().width - width
 
-        if (!canReserveScrollbarGutter && scrollbarWidth > 0) {
-            document.body.style.paddingRight = `${scrollbarWidth}px`
+        if (gap > 0) {
+            html.style.paddingRight = `${paddingRight + gap}px`
+            html.style.setProperty(SCROLL_LOCK_GAP, `${gap}px`)
         }
     }
 
@@ -57,13 +53,8 @@ function unlockScroll(): void {
 
     if (scrollLockCount === 0) {
         document.body.style.overflow = originalOverflow
-        document.body.style.paddingRight = originalPaddingRight
-
-        if (originalScrollbarGutter) {
-            document.documentElement.style.setProperty('scrollbar-gutter', originalScrollbarGutter)
-        } else {
-            document.documentElement.style.removeProperty('scrollbar-gutter')
-        }
+        document.documentElement.style.paddingRight = originalPaddingRight
+        document.documentElement.style.removeProperty(SCROLL_LOCK_GAP)
     }
 }
 
