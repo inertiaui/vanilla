@@ -36,7 +36,7 @@ export { createPointerDrag } from './drag'
 export type { PointerDragController, PointerDragOptions, PointerDragPoint, PointerDragState } from './drag'
 
 export { lockScroll, createFocusTrap, onEscapeKey, markAriaHidden, markInert } from './dialog'
-export type { CleanupFunction, FocusTrapOptions, EscapeKeyOptions } from './dialog'
+export type { CleanupFunction, ScrollLockOptions, FocusTrapOptions, EscapeKeyOptions } from './dialog'
 
 export { onClickOutside } from './clickOutside'
 

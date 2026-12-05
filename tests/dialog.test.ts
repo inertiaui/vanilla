@@ -570,19 +570,31 @@ describe('dialog controller modes', () => {
         const { createDialogController } = await import('../src/modalDialog')
         const { page, dialog, panel } = setup('div')
         const onCancel = vi.fn()
-        const controller = createDialogController({ dialog: () => dialog, panel: () => panel, native: false, onCancel })
+        const html = document.documentElement
+        vi.spyOn(html, 'clientWidth', 'get').mockImplementation(() =>
+            document.body.style.overflow === 'hidden' ? 800 : 785,
+        )
+        const controller = createDialogController({
+            dialog: () => dialog,
+            panel: () => panel,
+            native: false,
+            fullWidthBackdrop: true,
+            onCancel,
+        })
         expect(controller.native).toBe(false)
         controller.open()
         controller.mount()
         try {
             expect(page.inert).toBe(true)
             expect(document.body.style.overflow).toBe('hidden')
+            expect(html.style.getPropertyValue('--iui-scroll-lock-gap')).toBe('15px')
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
             expect(onCancel).toHaveBeenCalledTimes(1)
         } finally {
             await controller.close()
         }
         expect(page.inert).toBe(false)
+        expect(html.style.getPropertyValue('--iui-scroll-lock-gap')).toBe('')
     })
 
     it.each([true, false])('keeps the page interactive when modal is false (native=%s)', async (native) => {
@@ -596,6 +608,7 @@ describe('dialog controller modes', () => {
             panel: () => panel,
             native,
             modal: false,
+            fullWidthBackdrop: true,
             onMount: (context) => void contexts.push(context.modal),
         })
         const overflow = document.body.style.overflow

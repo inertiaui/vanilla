@@ -68,12 +68,12 @@ unlock()
 The function:
 
 - Sets `document.body.style.overflow` to `'hidden'`
-- Uses `scrollbar-gutter: stable` when supported, otherwise adds body padding to compensate for scrollbar width
+- Reserves the scrollbar gutter by default and falls back to body padding in browsers without `scrollbar-gutter` support
 - Returns a cleanup function that can only unlock once
 
 ### Reference Counting
 
-Multiple calls to `lockScroll` are reference counted. The body scroll is only restored when all locks are released:
+The first call chooses the scrollbar behavior. Nested locks keep that behavior until the last lock releases:
 
 ```typescript
 import { lockScroll } from '@inertiaui/vanilla'
@@ -100,6 +100,34 @@ unlock() // Decrements count
 unlock() // No effect
 unlock() // No effect
 ```
+
+### Fixed Elements
+
+To let a fixed backdrop cover the space normally occupied by the scrollbar, pass `fullWidthBackdrop: true`:
+
+```typescript
+const unlock = lockScroll({ fullWidthBackdrop: true })
+```
+
+The lock keeps the page content in place. A gutter reserved by the page itself with `scrollbar-gutter: stable` stays in place. Other fixed elements still follow the viewport. On pages with a right-hand scrollbar, you may use `--iui-scroll-lock-gap` to keep a fixed header or button aligned with the content:
+
+```css
+.site-header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding-right: calc(1rem + var(--iui-scroll-lock-gap, 0px));
+}
+
+.help-button {
+    position: fixed;
+    right: calc(1rem + var(--iui-scroll-lock-gap, 0px));
+    bottom: 1rem;
+}
+```
+
+The lock sets the property on `<html>` only while it compensates for a removed scrollbar. Keep the `0px` fallback for unlocked pages. Full-width backdrops don't need an offset.
 
 ## Focus Management
 
@@ -1143,6 +1171,8 @@ await dialog.close()
 ```
 
 Div-based dialogs focus the first focusable element by default. To keep focus on an already focused descendant or honor an `autofocus` attribute, pass `preferAutofocus: true`. Native dialogs leave initial focus to the browser.
+
+To cover the scrollbar with a modal backdrop, pass `fullWidthBackdrop: true` to `createDialogController`. See [Fixed Elements](#fixed-elements) for fixed headers and buttons.
 
 Render `<dialog>` when `dialog.native` is true. Otherwise, render a container with `role="dialog"`. Give modal fallback dialogs `aria-modal="true"` and a backdrop. Supply an accessible label in either case.
 

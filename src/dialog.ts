@@ -1,3 +1,5 @@
+import { captureStyleProperty, restoreStyleProperty } from './position/style'
+
 const FOCUSABLE_SELECTORS = [
     'a[href]',
     'button:not([disabled])',
@@ -10,60 +12,101 @@ const FOCUSABLE_SELECTORS = [
     .join(', ')
 
 let scrollLockCount = 0
-let originalOverflow = ''
-let originalPaddingRight = ''
-let originalScrollbarGutter = ''
+let releaseScrollLock: CleanupFunction
+
+const SCROLL_LOCK_GAP = '--iui-scroll-lock-gap'
 
 export type CleanupFunction = () => void
 
-function supportsScrollbarGutter(): boolean {
-    return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('scrollbar-gutter: stable')
+export interface ScrollLockOptions {
+    /** Let fixed backdrops cover the scrollbar instead of reserving its gutter. */
+    fullWidthBackdrop?: boolean
 }
 
-export function lockScroll(): CleanupFunction {
-    if (scrollLockCount === 0) {
-        originalOverflow = document.body.style.overflow
-        originalPaddingRight = document.body.style.paddingRight
-        originalScrollbarGutter = document.documentElement.style.getPropertyValue('scrollbar-gutter')
+function applyScrollLock(fullWidthBackdrop: boolean): CleanupFunction {
+    const html = document.documentElement
+    const body = document.body
+    const restores: CleanupFunction[] = []
 
-        const canReserveScrollbarGutter = supportsScrollbarGutter()
-        const scrollbarWidth = canReserveScrollbarGutter ? 0 : window.innerWidth - document.documentElement.clientWidth
+    function set(
+        element: HTMLElement,
+        property: string,
+        value: string,
+        priority = element.style.getPropertyPriority(property),
+    ) {
+        const { style } = element
+        const original = captureStyleProperty(style, property)
+        style.setProperty(property, value, priority)
+        const applied = style.getPropertyValue(property)
+        restores.push(() => {
+            if (style.getPropertyValue(property) === applied && style.getPropertyPriority(property) === priority) {
+                restoreStyleProperty(style, property, original)
+            }
+        })
+    }
 
-        if (canReserveScrollbarGutter) {
-            document.documentElement.style.setProperty('scrollbar-gutter', 'stable')
+    if (fullWidthBackdrop) {
+        const style = getComputedStyle(html)
+        const viewport = html.clientWidth
+        const width = style.width
+        const paddingLeft = style.paddingLeft
+        const paddingRight = style.paddingRight
+        const left = html.getBoundingClientRect().left
+        set(body, 'overflow', 'hidden')
+
+        const gap = html.clientWidth - viewport
+        if (gap > 0 && !style.scrollbarGutter?.includes('stable')) {
+            // Percentage padding also resolves against the wider viewport.
+            if (style.paddingLeft !== paddingLeft) set(html, 'padding-left', paddingLeft, 'important')
+            if (style.paddingRight !== paddingRight) set(html, 'padding-right', paddingRight, 'important')
+            if (style.width !== width) set(html, 'width', width, 'important')
+
+            // A centered root can move without changing width.
+            const shift = html.getBoundingClientRect().left - left
+            if (shift !== 0) {
+                const rtl = style.direction === 'rtl'
+                const margin = rtl ? 'margin-right' : 'margin-left'
+                const offset = parseFloat(style.getPropertyValue(margin)) + (rtl ? shift : -shift)
+                set(html, margin, `${offset}px`, 'important')
+            }
+            set(html, SCROLL_LOCK_GAP, `${gap}px`)
         }
+    } else {
+        if (typeof CSS !== 'undefined' && CSS.supports?.('scrollbar-gutter: stable')) {
+            set(html, 'scrollbar-gutter', 'stable')
+        } else {
+            const gap = window.innerWidth - html.clientWidth
+            if (gap > 0) set(body, 'padding-right', `${gap}px`)
+        }
+        set(body, 'overflow', 'hidden')
+    }
 
-        document.body.style.overflow = 'hidden'
+    return () => restores.forEach((restore) => restore())
+}
 
-        if (!canReserveScrollbarGutter && scrollbarWidth > 0) {
-            document.body.style.paddingRight = `${scrollbarWidth}px`
+export function lockScroll({ fullWidthBackdrop = false }: ScrollLockOptions = {}): CleanupFunction {
+    if (scrollLockCount === 0) {
+        let restore = applyScrollLock(fullWidthBackdrop)
+        releaseScrollLock = restore
+        if (fullWidthBackdrop) {
+            const resize = () => {
+                restore()
+                restore = applyScrollLock(true)
+            }
+            window.addEventListener('resize', resize)
+            releaseScrollLock = () => {
+                window.removeEventListener('resize', resize)
+                restore()
+            }
         }
     }
 
     scrollLockCount++
-
     let unlocked = false
     return function unlock() {
-        if (unlocked) {
-            return
-        }
+        if (unlocked) return
         unlocked = true
-        unlockScroll()
-    }
-}
-
-function unlockScroll(): void {
-    scrollLockCount = Math.max(0, scrollLockCount - 1)
-
-    if (scrollLockCount === 0) {
-        document.body.style.overflow = originalOverflow
-        document.body.style.paddingRight = originalPaddingRight
-
-        if (originalScrollbarGutter) {
-            document.documentElement.style.setProperty('scrollbar-gutter', originalScrollbarGutter)
-        } else {
-            document.documentElement.style.removeProperty('scrollbar-gutter')
-        }
+        if (--scrollLockCount === 0) releaseScrollLock()
     }
 }
 

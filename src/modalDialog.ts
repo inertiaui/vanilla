@@ -5,6 +5,7 @@ import {
     markInert,
     onEscapeKey,
     type CleanupFunction,
+    type ScrollLockOptions,
 } from './dialog'
 
 export interface DialogMountContext {
@@ -14,7 +15,7 @@ export interface DialogMountContext {
     modal?: boolean
 }
 
-export interface DialogControllerOptions {
+export interface DialogControllerOptions extends ScrollLockOptions {
     dialog: () => HTMLElement | null
     panel: () => HTMLElement | null
     /** Set to false to use a div-based dialog even where `<dialog>` is supported. */
@@ -101,7 +102,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
 
     function mountModal(dialog: HTMLElement, panel: HTMLElement) {
         modalDialogs.push(dialog)
-        cleanups.push(lockScroll())
+        cleanups.push(lockScroll(options))
 
         if (native) {
             const cancel = (event: Event) => {
