@@ -386,33 +386,37 @@ describe('deferred focus recovery ownership', () => {
 describe('scroll lock measurement', () => {
     afterEach(() => {
         vi.restoreAllMocks()
-        document.documentElement.style.paddingRight = ''
+        vi.unstubAllGlobals()
     })
 
-    it('pads the html element by the width it gains once the overflow is hidden', () => {
-        const html = document.documentElement
-        html.style.paddingRight = '7px'
-        vi.spyOn(html, 'getBoundingClientRect').mockImplementation(
-            () => new DOMRect(0, 0, document.body.style.overflow === 'hidden' ? 1000 : 984.5, 0),
-        )
-        const releaseFirst = lockScroll()
-        const releaseSecond = lockScroll()
-        expect(html.style.paddingRight).toBe('22.5px')
-        expect(html.style.getPropertyValue('--iui-scroll-lock-gap')).toBe('15.5px')
-        releaseFirst()
-        expect(html.style.paddingRight).toBe('22.5px')
-        releaseSecond()
-        expect(html.style.paddingRight).toBe('7px')
-        expect(html.style.getPropertyValue('--iui-scroll-lock-gap')).toBe('')
-    })
-
-    it('leaves the padding alone when hiding the overflow removes no scrollbar', () => {
+    it('does not measure scrollbar width when native gutter reservation is available', () => {
+        vi.stubGlobal('CSS', { supports: () => true })
+        const width = vi.spyOn(document.documentElement, 'clientWidth', 'get')
         const release = lockScroll()
         try {
             expect(document.body.style.overflow).toBe('hidden')
-            expect(document.documentElement.getAttribute('style') ?? '').toBe('')
+            expect(width).not.toHaveBeenCalled()
         } finally {
             release()
+        }
+    })
+
+    it('measures the fallback width before locking and restores existing padding', () => {
+        vi.stubGlobal('CSS', { supports: () => false })
+        const originalPadding = document.body.style.paddingRight
+        document.body.style.paddingRight = '7px'
+        const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => {
+            expect(document.body.style.overflow).not.toBe('hidden')
+            return window.innerWidth - 20
+        })
+        const release = lockScroll()
+        try {
+            expect(document.body.style.paddingRight).toBe('20px')
+            expect(width).toHaveBeenCalledTimes(1)
+        } finally {
+            release()
+            expect(document.body.style.paddingRight).toBe('7px')
+            document.body.style.paddingRight = originalPadding
         }
     })
 })
@@ -566,19 +570,31 @@ describe('dialog controller modes', () => {
         const { createDialogController } = await import('../src/modalDialog')
         const { page, dialog, panel } = setup('div')
         const onCancel = vi.fn()
-        const controller = createDialogController({ dialog: () => dialog, panel: () => panel, native: false, onCancel })
+        const html = document.documentElement
+        vi.spyOn(html, 'clientWidth', 'get').mockImplementation(() =>
+            document.body.style.overflow === 'hidden' ? 800 : 785,
+        )
+        const controller = createDialogController({
+            dialog: () => dialog,
+            panel: () => panel,
+            native: false,
+            fullWidthBackdrop: true,
+            onCancel,
+        })
         expect(controller.native).toBe(false)
         controller.open()
         controller.mount()
         try {
             expect(page.inert).toBe(true)
             expect(document.body.style.overflow).toBe('hidden')
+            expect(html.style.getPropertyValue('--iui-scroll-lock-gap')).toBe('15px')
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
             expect(onCancel).toHaveBeenCalledTimes(1)
         } finally {
             await controller.close()
         }
         expect(page.inert).toBe(false)
+        expect(html.style.getPropertyValue('--iui-scroll-lock-gap')).toBe('')
     })
 
     it.each([true, false])('keeps the page interactive when modal is false (native=%s)', async (native) => {
@@ -592,6 +608,7 @@ describe('dialog controller modes', () => {
             panel: () => panel,
             native,
             modal: false,
+            fullWidthBackdrop: true,
             onMount: (context) => void contexts.push(context.modal),
         })
         const overflow = document.body.style.overflow

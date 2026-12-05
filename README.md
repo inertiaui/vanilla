@@ -68,14 +68,12 @@ unlock()
 The function:
 
 - Sets `document.body.style.overflow` to `'hidden'`
-- Pads the `<html>` element by the width of the scrollbar this removes, so the page content doesn't shift
+- Reserves the scrollbar gutter by default and falls back to body padding in browsers without `scrollbar-gutter` support
 - Returns a cleanup function that can only unlock once
-
-Since the page loses its scrollbar, `position: fixed` overlays such as a `fixed inset-0` backdrop cover the whole viewport, including the strip where the scrollbar was. A page that reserves the gutter itself with `scrollbar-gutter: stable` on the `<html>` element keeps that gutter while locked, and gets no padding.
 
 ### Reference Counting
 
-Multiple calls to `lockScroll` are reference counted. The body scroll is only restored when all locks are released:
+The first call chooses the scrollbar behavior. Nested locks keep that behavior until the last lock releases:
 
 ```typescript
 import { lockScroll } from '@inertiaui/vanilla'
@@ -105,7 +103,13 @@ unlock() // No effect
 
 ### Fixed Elements
 
-The padding keeps the page content in place, including `position: sticky` elements, but fixed elements are positioned against the viewport, which grows by the width of the removed scrollbar. A fixed header that spans the viewport grows with it, and an element anchored to the right edge moves to the right. While the lock pads the page, the `<html>` element has a `--iui-scroll-lock-gap` property with the width it added. To keep a fixed element in place, you may add this property to its padding or offset:
+To let a fixed backdrop cover the space normally occupied by the scrollbar, pass `fullWidthBackdrop: true`:
+
+```typescript
+const unlock = lockScroll({ fullWidthBackdrop: true })
+```
+
+The lock keeps the page content in place. A gutter reserved by the page itself with `scrollbar-gutter: stable` stays in place. Other fixed elements still follow the viewport. On pages with a right-hand scrollbar, you may use `--iui-scroll-lock-gap` to keep a fixed header or button aligned with the content:
 
 ```css
 .site-header {
@@ -123,7 +127,7 @@ The padding keeps the page content in place, including `position: sticky` elemen
 }
 ```
 
-The property only exists while the lock pads the page, so keep the `0px` fallback. Overlays that should cover the whole viewport, such as backdrops, don't need it.
+The lock sets the property on `<html>` only while it compensates for a removed scrollbar. Keep the `0px` fallback for unlocked pages. Full-width backdrops don't need an offset.
 
 ## Focus Management
 
@@ -1167,6 +1171,8 @@ await dialog.close()
 ```
 
 Div-based dialogs focus the first focusable element by default. To keep focus on an already focused descendant or honor an `autofocus` attribute, pass `preferAutofocus: true`. Native dialogs leave initial focus to the browser.
+
+To cover the scrollbar with a modal backdrop, pass `fullWidthBackdrop: true` to `createDialogController`. See [Fixed Elements](#fixed-elements) for fixed headers and buttons.
 
 Render `<dialog>` when `dialog.native` is true. Otherwise, render a container with `role="dialog"`. Give modal fallback dialogs `aria-modal="true"` and a backdrop. Supply an accessible label in either case.
 

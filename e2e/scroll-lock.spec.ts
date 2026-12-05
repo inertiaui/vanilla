@@ -51,17 +51,6 @@ test.describe('lockScroll', () => {
         await page.click('#unlock-btn')
         await expect(page.locator('#overflow-value')).toHaveText('auto')
     })
-
-    test('manages scrollbar padding', async ({ page }) => {
-        await page.click('#lock-btn')
-        const padding = await page.locator('#padding-value').textContent()
-        // In headless, there may be no scrollbar so padding could be "" or "Npx"
-        expect(padding).toMatch(/^([\d.]+px)?$/)
-
-        await page.click('#unlock-btn')
-        await expect(page.locator('#padding-value')).toHaveText('')
-        await expect(page.locator('#gap-value')).toHaveText('')
-    })
 })
 
 test.describe('lockScroll with classic scrollbars', () => {
@@ -83,53 +72,77 @@ test.describe('lockScroll with classic scrollbars', () => {
     function measure(page: Page) {
         return page.evaluate(() => ({
             scrollbar: window.innerWidth - document.documentElement.clientWidth,
+            scrollWidth: document.documentElement.scrollWidth,
             heading: document.querySelector('h1')!.getBoundingClientRect().left,
             fixedBarItem: document.getElementById('fixed-bar-item')!.getBoundingClientRect().right,
             overlay: document.getElementById('overlay')!.getBoundingClientRect().width,
         }))
     }
 
-    test('keeps the page in place while fixed overlays cover the scrollbar', async ({ page, playwright }) => {
-        await withClassicScrollbars(playwright.chromium, page.url(), async (scrollbarPage) => {
-            const before = await measure(scrollbarPage)
-            await scrollbarPage.click('#lock-btn')
-            const locked = await measure(scrollbarPage)
+    for (const fullWidth of [false, true]) {
+        test(`keeps the first lock's backdrop width (full width: ${fullWidth})`, async ({ page, playwright }) => {
+            await withClassicScrollbars(playwright.chromium, page.url(), async (page) => {
+                const before = await measure(page)
+                await page.click(fullWidth ? '#full-width-btn' : '#lock-btn')
+                const locked = await measure(page)
+                expect(before.scrollbar).toBe(15)
+                expect(locked.overlay).toBe(fullWidth ? 1000 : 985)
+                expect(locked.heading).toBe(before.heading)
+                expect(locked.fixedBarItem).toBe(before.fixedBarItem)
+                await expect(page.locator('#gap-value')).toHaveText(fullWidth ? '15px' : '')
 
-            expect(before.scrollbar).toBeGreaterThan(0)
-            expect(locked.overlay).toBe(1000)
-            expect(locked.heading).toBe(before.heading)
-            expect(locked.fixedBarItem).toBe(before.fixedBarItem)
-            await expect(scrollbarPage.locator('#gap-value')).toHaveText(`${before.scrollbar}px`)
-
-            await scrollbarPage.click('#unlock-btn')
-            expect(await measure(scrollbarPage)).toEqual(before)
-            await expect(scrollbarPage.locator('#padding-value')).toHaveText('')
+                await page.click(fullWidth ? '#lock-btn' : '#full-width-btn')
+                expect(await measure(page)).toEqual(locked)
+                await page.click('#unlock-btn')
+                expect(await measure(page)).toEqual(locked)
+                await page.click('#unlock-btn')
+                expect(await measure(page)).toEqual(before)
+            })
         })
-    })
+    }
 
-    test('adds the scrollbar width to the padding of the html element', async ({ page, playwright }) => {
-        await withClassicScrollbars(playwright.chromium, page.url(), async (scrollbarPage) => {
-            await scrollbarPage.evaluate(() => (document.documentElement.style.paddingRight = '10px'))
-            const before = await measure(scrollbarPage)
-            await scrollbarPage.click('#lock-btn')
+    for (const layout of ['width: 100% !important; box-sizing: content-box', 'max-width: 650px; margin: auto']) {
+        test(`keeps the page aligned with ${layout}`, async ({ page, playwright }) => {
+            await withClassicScrollbars(playwright.chromium, page.url(), async (page) => {
+                const html = page.locator('html')
+                await html.evaluate(
+                    (el, css) => (el.style.cssText = `${css}; --iui-scroll-lock-gap: 6px !important`),
+                    layout,
+                )
+                const original = await html.evaluate((el) => el.style.cssText)
+                const before = await measure(page)
+                await page.click('#full-width-btn')
+                const locked = await measure(page)
+                expect(locked.heading).toBe(before.heading)
+                expect(locked.overlay).toBe(1000)
+                expect(locked.scrollWidth).toBe(1000)
+                await expect(page.locator('#gap-value')).toHaveText('15px')
 
-            await expect(scrollbarPage.locator('#padding-value')).toHaveText(`${10 + before.scrollbar}px`)
-            expect((await measure(scrollbarPage)).heading).toBe(before.heading)
-
-            await scrollbarPage.click('#unlock-btn')
-            await expect(scrollbarPage.locator('#padding-value')).toHaveText('10px')
+                await page.setViewportSize({ width: 900, height: 600 })
+                await expect.poll(async () => (await measure(page)).heading).toBe(before.heading - 50)
+                await page.click('#unlock-btn')
+                expect(await html.evaluate((el) => el.style.cssText)).toBe(original)
+            })
         })
-    })
+    }
 
     test('leaves a scrollbar gutter that the page reserves itself', async ({ page, playwright }) => {
         await withClassicScrollbars(playwright.chromium, page.url(), async (scrollbarPage) => {
             await scrollbarPage.click('#set-scrollbar-gutter')
             const before = await measure(scrollbarPage)
-            await scrollbarPage.click('#lock-btn')
+            await scrollbarPage.click('#full-width-btn')
 
             expect((await measure(scrollbarPage)).heading).toBe(before.heading)
-            await expect(scrollbarPage.locator('#padding-value')).toHaveText('')
+            expect((await measure(scrollbarPage)).overlay).toBe(985)
             await expect(scrollbarPage.locator('#gap-value')).toHaveText('')
+            const html = scrollbarPage.locator('html')
+            await html.evaluate((el) => {
+                el.style.paddingRight = '31px'
+                el.style.setProperty('--iui-scroll-lock-gap', '6px', 'important')
+            })
+            await scrollbarPage.click('#unlock-btn')
+            await expect(html).toHaveCSS('padding-right', '31px')
+            await expect(scrollbarPage.locator('#gap-value')).toHaveText('6px')
         })
     })
 })

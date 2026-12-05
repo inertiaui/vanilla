@@ -38,12 +38,13 @@
         <section>
             <h2>Lock / unlock</h2>
             <p class="hint">
-                Each Lock adds a reference. Scroll is only restored when all references are released. Try locking twice,
-                then unlocking step by step. While locked, the overlay covers the whole viewport, and the fixed bar
-                keeps its content in place with <code>--iui-scroll-lock-gap</code>.
+                Lock scroll to reserve the scrollbar gutter, or choose a full-width backdrop to cover it. The fixed bar
+                uses <code>--iui-scroll-lock-gap</code> to keep its content in place. Nested locks keep the first
+                layout.
             </p>
             <div class="btn-row">
                 <button id="lock-btn">Lock scroll</button>
+                <button id="full-width-btn">Lock with full-width backdrop</button>
                 <button id="unlock-btn">Unlock scroll</button>
                 <button id="set-overflow-auto">Set overflow to "auto" first</button>
                 <button id="set-scrollbar-gutter">Reserve scrollbar gutter first</button>
@@ -54,9 +55,6 @@
                 >
                 <span class="status"
                     ><span class="label">body.overflow:</span> <span class="value" id="overflow-value"></span
-                ></span>
-                <span class="status"
-                    ><span class="label">html.paddingRight:</span> <span class="value" id="padding-value"></span
                 ></span>
                 <span class="status"
                     ><span class="label">--iui-scroll-lock-gap:</span> <span class="value" id="gap-value"></span
@@ -73,14 +71,12 @@
             const cleanups = []
             const lockCount = document.getElementById('lock-count')
             const overflowValue = document.getElementById('overflow-value')
-            const paddingValue = document.getElementById('padding-value')
             const gapValue = document.getElementById('gap-value')
             const overlay = document.getElementById('overlay')
 
             function updateDisplay() {
                 lockCount.textContent = String(cleanups.length)
                 overflowValue.textContent = document.body.style.overflow
-                paddingValue.textContent = document.documentElement.style.paddingRight
                 gapValue.textContent = document.documentElement.style.getPropertyValue('--iui-scroll-lock-gap')
                 overlay.classList.toggle('hidden', cleanups.length === 0)
             }
@@ -89,6 +85,11 @@
 
             document.getElementById('lock-btn').addEventListener('click', () => {
                 cleanups.push(lockScroll())
+                updateDisplay()
+            })
+
+            document.getElementById('full-width-btn').addEventListener('click', () => {
+                cleanups.push(lockScroll({ fullWidthBackdrop: true }))
                 updateDisplay()
             })
 
