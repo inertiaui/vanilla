@@ -1,3 +1,5 @@
+import { chromium } from '@playwright/test'
+
 import { test, expect } from './test'
 
 for (const mode of ['generic', 'top-layer', 'mixed']) {
@@ -885,6 +887,171 @@ test.describe('positionTopLayerPopover', () => {
         expect(result.side).toBe('top')
     })
 
+    test('keeps a top-layer popover that holds focus visible until focus leaves it', async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const { autoUpdateTopLayerPopover, positionTopLayerPopover } = await import('/src/index.ts')
+            const frames = async (count: number) => {
+                for (let frame = 0; frame < count; frame++) {
+                    await new Promise((resolve) => requestAnimationFrame(resolve))
+                }
+            }
+            const reference = document.createElement('button')
+            const popover = document.createElement('div')
+            const spacer = document.createElement('div')
+            const options = { placement: 'bottom-start', anchorPositioning: false } as const
+
+            reference.textContent = 'Trigger'
+            reference.style.cssText = 'position: absolute; left: 40px; top: 20px; height: 40px'
+            spacer.style.height = '3000px'
+            popover.setAttribute('popover', 'manual')
+            popover.style.cssText = 'margin: 0; padding: 0; border: 0; width: 200px'
+            popover.innerHTML = '<div style="height: 150px"></div><button>Delete</button>'
+            document.body.append(spacer, reference, popover)
+            window.scrollTo(0, 0)
+            popover.showPopover()
+
+            const update = () => positionTopLayerPopover(reference, popover, options)
+            const cleanup = autoUpdateTopLayerPopover(reference, popover, update, { keepVisibleWhileFocused: true })
+            update()
+            await frames(5)
+
+            // A popover that scrolls with the page scrolls it when its content is scrolled into view, as
+            // Playwright does before it retries a click, which takes the reference out of view.
+            const button = popover.querySelector('button')!
+            button.focus()
+            button.scrollIntoView({ block: 'start' })
+            await frames(5)
+
+            const focused = {
+                position: popover.style.position,
+                referenceBottom: reference.getBoundingClientRect().bottom,
+                visibility: getComputedStyle(popover).visibility,
+                buttonFocused: document.activeElement === button,
+            }
+
+            button.blur()
+            await frames(5)
+
+            const blurred = getComputedStyle(popover).visibility
+
+            window.scrollTo(0, 0)
+            await frames(5)
+
+            const restored = getComputedStyle(popover).visibility
+            cleanup()
+            popover.remove()
+            reference.remove()
+            spacer.remove()
+
+            return { focused, blurred, restored }
+        })
+
+        expect(result.focused.position).toBe('absolute')
+        expect(result.focused.referenceBottom).toBeLessThan(0)
+        expect(result.focused.visibility).toBe('visible')
+        expect(result.focused.buttonFocused).toBe(true)
+        expect(result.blurred).toBe('hidden')
+        expect(result.restored).toBe('visible')
+    })
+
+    test('hides an opted-in popover after focus leaves a slotted control and its trigger is still clipped', async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            const { autoUpdateTopLayerPopover } = await import('/src/index.ts')
+            const host = document.body.appendChild(document.createElement('div'))
+            const root = host.attachShadow({ mode: 'open' })
+            root.innerHTML = `
+                <div id="clip" style="position: fixed; top: 300px; height: 80px; overflow: auto">
+                    <button id="trigger">Trigger</button><div style="height: 500px"></div>
+                </div>
+                <div id="panel" popover="manual"><slot></slot><button id="next">Next</button></div>
+            `
+            host.innerHTML = '<button id="slotted">Notification</button>'
+            const panel = root.getElementById('panel')!
+            panel.showPopover()
+            autoUpdateTopLayerPopover(root.getElementById('trigger'), panel, () => {}, {
+                keepVisibleWhileFocused: true,
+            })
+        })
+
+        const panel = page.locator('#panel')
+        const trigger = page.locator('#trigger')
+        const slotted = page.locator('#slotted')
+        await slotted.focus()
+        await page.locator('#clip').evaluate((el) => (el.scrollTop = 150))
+        await expect(trigger).not.toBeInViewport()
+        expect((await trigger.boundingBox())!.y).toBeGreaterThan(0)
+        await expect(slotted).toBeFocused()
+        await page.locator('#next').focus()
+        await expect(panel).toBeVisible()
+
+        await page.locator('#next').blur()
+        await expect(panel).toBeHidden()
+        await page.locator('#clip').evaluate((el) => (el.scrollTop = 0))
+        await expect(panel).toBeVisible()
+    })
+
+    test('retains focus inside a closed-root popover across tab switches, including slotted controls', async ({
+        baseURL,
+    }) => {
+        // The headless shell keeps every page focused, while full Chromium moves window focus to a new tab.
+        const browser = await chromium.launch({ channel: 'chromium' })
+        const context = await browser.newContext({ baseURL })
+        const page = await context.newPage()
+
+        try {
+            // Playwright reports every page as focused unless focus emulation is off.
+            await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
+            await page.goto('/e2e/pages/position.html')
+            const otherTab = await context.newPage()
+            await page.bringToFront()
+            const fixture = await page.evaluateHandle(async () => {
+                const { autoUpdateTopLayerPopover } = await import('/src/index.ts')
+                document.body.style.height = '3000px'
+                const host = document.body.appendChild(document.createElement('div'))
+                const root = host.attachShadow({ mode: 'closed' })
+                root.innerHTML = `
+                    <button id="trigger" style="position: absolute; top: 20px">Trigger</button>
+                    <div id="panel" popover="manual"><button>Inside</button><slot></slot></div>
+                `
+                const slotted = host.appendChild(document.createElement('button'))
+                slotted.textContent = 'Slotted'
+                const panel = root.getElementById('panel')!
+                const trigger = root.getElementById('trigger')!
+                const inside = panel.querySelector('button')!
+                panel.showPopover()
+                window.scrollTo(0, 0)
+                autoUpdateTopLayerPopover(trigger, panel, () => {}, { keepVisibleWhileFocused: true })
+                return { panel, trigger, inside, slotted }
+            })
+
+            const visibility = () => fixture.evaluate(({ panel }) => getComputedStyle(panel).visibility)
+            for (const name of ['inside', 'slotted'] as const) {
+                const button = await fixture.evaluateHandle((elements, name) => elements[name], name)
+                await button.focus()
+                await page.evaluate(() => window.scrollTo(0, 400))
+                expect(await fixture.evaluate(({ trigger }) => trigger.getBoundingClientRect().bottom)).toBeLessThan(0)
+
+                await otherTab.bringToFront()
+                await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false)
+                await page.evaluate(
+                    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+                )
+                expect(await visibility()).toBe('visible')
+
+                await page.bringToFront()
+                expect(await button.evaluate((el) => el.matches(':focus'))).toBe(true)
+                await button.evaluate((el) => el.blur())
+                await expect.poll(visibility).toBe('hidden')
+                await page.evaluate(() => window.scrollTo(0, 0))
+                await expect.poll(visibility).toBe('visible')
+            }
+        } finally {
+            await browser.close()
+        }
+    })
+
     for (const anchorPositioning of [false, true]) {
         test(`keeps a top-layer popover inside the viewport when it repositions during a scale animation (anchorPositioning: ${anchorPositioning})`, async ({
             page,
@@ -1058,6 +1225,10 @@ test.describe('positionTopLayerPopover', () => {
         })
         const countAfterStart = Number(await page.locator('#top-layer-auto-update-count').textContent())
 
+        const panel = page.locator('#top-layer-popover')
+        await panel.evaluate((el) => (el.tabIndex = -1))
+        await panel.focus()
+        await expect(panel).toBeFocused()
         await page.evaluate(() => window.scrollBy(0, 700))
         await page.waitForTimeout(100)
 

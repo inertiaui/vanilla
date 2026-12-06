@@ -37,6 +37,11 @@ export interface TopLayerPopoverPositionOptions {
     anchorPositioning?: boolean
 }
 
+export interface TopLayerPopoverAutoUpdateOptions {
+    /** Keep the popover visible while it holds focus, even if its reference scrolls out of view. */
+    keepVisibleWhileFocused?: boolean
+}
+
 export interface PositionResult {
     x: number
     y: number

@@ -1012,6 +1012,12 @@ cleanup()
 
 When only a manually positioned popover changes size, the update runs before the browser paints, so growing content stays on the positioned side of its reference. CSS-anchored popovers continue to use native positioning; scrolling and content resizing refresh their side attribute.
 
+By default, the popover hides when its reference scrolls out of view, even if the popover holds focus. To keep it visible until focus leaves, you may pass `keepVisibleWhileFocused` as an auto-update option:
+
+```typescript
+const cleanup = autoUpdateTopLayerPopover(bell, inbox, updatePosition, { keepVisibleWhileFocused: true })
+```
+
 ### Full Example
 
 ```typescript

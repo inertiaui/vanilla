@@ -24,6 +24,7 @@ import type {
     PositionResult,
     StoredParkedStyles,
     TopLayerElementResizeObserver,
+    TopLayerPopoverAutoUpdateOptions,
     TopLayerPopoverPositionOptions,
 } from './types'
 
@@ -202,6 +203,30 @@ function scrollsWithDocument(reference: HTMLElement): boolean {
     }
 
     return true
+}
+
+/**
+ * Determine whether focus is inside the element, in its shadow trees or in content slotted into it.
+ */
+function holdsFocus(element: Element): boolean {
+    if (element.ownerDocument.hasFocus()) {
+        return element.matches(':focus-within')
+    }
+
+    // An inactive tab loses :focus-within, but each root remembers its active element.
+    const root = element.getRootNode() as Document | ShadowRoot
+    if (element.contains(root.activeElement)) {
+        return true
+    }
+
+    // Slotted controls belong to the assigning tree. Read the slot from inside the root,
+    // since a control's assignedSlot is null when the shadow root is closed.
+    return (
+        root !== element.ownerDocument &&
+        Array.from(element.querySelectorAll('slot')).some((slot) =>
+            slot.assignedElements({ flatten: true }).some(holdsFocus),
+        )
+    )
 }
 
 /**
@@ -399,6 +424,7 @@ export function autoUpdateTopLayerPopover(
     reference: HTMLElement,
     floating: HTMLElement,
     update: () => void,
+    { keepVisibleWhileFocused = false }: TopLayerPopoverAutoUpdateOptions = {},
 ): CleanupFunction {
     autoUpdatedPopovers.add(floating)
     const visualViewport = window.visualViewport
@@ -408,7 +434,8 @@ export function autoUpdateTopLayerPopover(
     let restoreMotionFrame: number | undefined
     let scrollListenersAttached = false
     let syncFloatingResizeObserver = () => {}
-    let referenceHidden = !referenceIntersectsViewport(reference)
+    // A reference inside the viewport may still be clipped by a scrolling ancestor.
+    let referenceIntersecting = true
     let anchorParked = false
     let parkedStyles: StoredParkedStyles | undefined
     let restoreVisibilityAfterUpdate = false
@@ -615,23 +642,24 @@ export function autoUpdateTopLayerPopover(
         restoreParkedVisibility()
     }
 
-    const syncReferenceVisibility = (visible = referenceIntersectsViewport(reference)) => {
-        referenceHidden = !visible
-
-        if (visible) {
+    const syncReferenceVisibility = () => {
+        if (referenceIntersecting && referenceIntersectsViewport(reference)) {
             restoreParkedPopover()
 
             return
         }
 
-        parkPopover()
+        if (!keepVisibleWhileFocused || !holdsFocus(floating)) {
+            parkPopover()
+        }
     }
 
     let cleanupReferenceVisibilityObserver: CleanupFunction = () => {}
 
     if (typeof IntersectionObserver === 'function') {
         const intersectionObserver = new IntersectionObserver(([entry]) => {
-            syncReferenceVisibility(Boolean(entry?.isIntersecting || (entry?.intersectionRatio ?? 0) > 0))
+            referenceIntersecting = Boolean(entry?.isIntersecting || (entry?.intersectionRatio ?? 0) > 0)
+            syncReferenceVisibility()
         })
 
         intersectionObserver.observe(reference)
@@ -642,8 +670,9 @@ export function autoUpdateTopLayerPopover(
 
     window.addEventListener('resize', scheduleUpdate)
     visualViewport?.addEventListener('resize', scheduleUpdate)
+    if (keepVisibleWhileFocused) floating.addEventListener('focusout', scheduleUpdate)
     syncScrollListeners()
-    syncReferenceVisibility(!referenceHidden)
+    syncReferenceVisibility()
 
     const elementResizeObserver = observeTopLayerElementResize(
         reference,
@@ -676,6 +705,7 @@ export function autoUpdateTopLayerPopover(
 
         window.removeEventListener('resize', scheduleUpdate)
         visualViewport?.removeEventListener('resize', scheduleUpdate)
+        if (keepVisibleWhileFocused) floating.removeEventListener('focusout', scheduleUpdate)
         cleanupReferenceVisibilityObserver()
         elementResizeObserver.cleanup()
         removeScrollListeners()

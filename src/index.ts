@@ -104,7 +104,13 @@ export {
     positionTopLayerPopover,
     autoUpdateTopLayerPopover,
 } from './position'
-export type { Placement, PositionOptions, TopLayerPopoverPositionOptions, PositionResult } from './position'
+export type {
+    Placement,
+    PositionOptions,
+    TopLayerPopoverAutoUpdateOptions,
+    TopLayerPopoverPositionOptions,
+    PositionResult,
+} from './position'
 
 export { blank } from './blank'
 export { debounce, createDebouncer, detectFramerate } from './debounce'
