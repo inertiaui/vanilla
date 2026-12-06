@@ -1012,6 +1012,8 @@ cleanup()
 
 When only a manually positioned popover changes size, the update runs before the browser paints, so growing content stays on the positioned side of its reference. CSS-anchored popovers continue to use native positioning; scrolling and content resizing refresh their side attribute.
 
+While its reference is out of view, the popover is hidden, so it doesn't paint over sticky headers and other fixed parts of the page. A popover that holds focus stays visible until focus leaves it, since hiding it would move focus to the page.
+
 ### Full Example
 
 ```typescript

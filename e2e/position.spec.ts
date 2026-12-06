@@ -885,6 +885,74 @@ test.describe('positionTopLayerPopover', () => {
         expect(result.side).toBe('top')
     })
 
+    test('keeps a top-layer popover that holds focus visible until focus leaves it', async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const { autoUpdateTopLayerPopover, positionTopLayerPopover } = await import('/src/index.ts')
+            const frames = async (count: number) => {
+                for (let frame = 0; frame < count; frame++) {
+                    await new Promise((resolve) => requestAnimationFrame(resolve))
+                }
+            }
+            const reference = document.createElement('button')
+            const popover = document.createElement('div')
+            const spacer = document.createElement('div')
+            const options = { placement: 'bottom-start', anchorPositioning: false } as const
+
+            reference.textContent = 'Trigger'
+            reference.style.cssText = 'position: absolute; left: 40px; top: 20px; height: 40px'
+            spacer.style.height = '3000px'
+            popover.setAttribute('popover', 'manual')
+            popover.style.cssText = 'margin: 0; padding: 0; border: 0; width: 200px'
+            popover.innerHTML = '<div style="height: 150px"></div><button>Delete</button>'
+            document.body.append(spacer, reference, popover)
+            window.scrollTo(0, 0)
+            popover.showPopover()
+
+            const cleanup = autoUpdateTopLayerPopover(reference, popover, () =>
+                positionTopLayerPopover(reference, popover, options),
+            )
+            positionTopLayerPopover(reference, popover, options)
+            await frames(5)
+
+            // A popover that scrolls with the page scrolls it when its content is scrolled into view, as
+            // Playwright does before it retries a click, which takes the reference out of view.
+            const button = popover.querySelector('button')!
+            button.focus()
+            button.scrollIntoView({ block: 'start' })
+            await frames(5)
+
+            const focused = {
+                position: popover.style.position,
+                referenceBottom: reference.getBoundingClientRect().bottom,
+                visibility: getComputedStyle(popover).visibility,
+                buttonFocused: document.activeElement === button,
+            }
+
+            button.blur()
+            await frames(5)
+
+            const blurred = getComputedStyle(popover).visibility
+
+            window.scrollTo(0, 0)
+            await frames(5)
+
+            const restored = getComputedStyle(popover).visibility
+            cleanup()
+            popover.remove()
+            reference.remove()
+            spacer.remove()
+
+            return { focused, blurred, restored }
+        })
+
+        expect(result.focused.position).toBe('absolute')
+        expect(result.focused.referenceBottom).toBeLessThan(0)
+        expect(result.focused.visibility).toBe('visible')
+        expect(result.focused.buttonFocused).toBe(true)
+        expect(result.blurred).toBe('hidden')
+        expect(result.restored).toBe('visible')
+    })
+
     for (const anchorPositioning of [false, true]) {
         test(`keeps a top-layer popover inside the viewport when it repositions during a scale animation (anchorPositioning: ${anchorPositioning})`, async ({
             page,

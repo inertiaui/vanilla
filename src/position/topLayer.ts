@@ -624,7 +624,17 @@ export function autoUpdateTopLayerPopover(
             return
         }
 
-        parkPopover()
+        // Hiding a popover that holds focus would move focus to the page, so it parks once focus leaves.
+        if (!floating.contains(floating.ownerDocument.activeElement)) {
+            parkPopover()
+        }
+    }
+
+    // Focus has moved on by the next frame, unless the window lost it.
+    const handleFocusOut = () => {
+        if (referenceHidden && !anchorParked) {
+            scheduleUpdate()
+        }
     }
 
     let cleanupReferenceVisibilityObserver: CleanupFunction = () => {}
@@ -642,6 +652,7 @@ export function autoUpdateTopLayerPopover(
 
     window.addEventListener('resize', scheduleUpdate)
     visualViewport?.addEventListener('resize', scheduleUpdate)
+    floating.addEventListener('focusout', handleFocusOut)
     syncScrollListeners()
     syncReferenceVisibility(!referenceHidden)
 
@@ -676,6 +687,7 @@ export function autoUpdateTopLayerPopover(
 
         window.removeEventListener('resize', scheduleUpdate)
         visualViewport?.removeEventListener('resize', scheduleUpdate)
+        floating.removeEventListener('focusout', handleFocusOut)
         cleanupReferenceVisibilityObserver()
         elementResizeObserver.cleanup()
         removeScrollListeners()
