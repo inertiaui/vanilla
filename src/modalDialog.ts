@@ -60,6 +60,23 @@ function topModalDialog(skipClosing = false): HTMLElement | undefined {
     }
 }
 
+/**
+ * Close a native dialog. Chromium hands focus back to a text field without its caret
+ * when a click inside the dialog moved the selection there, so typing goes nowhere until
+ * the field focuses again, and focus() does nothing on the element that has focus.
+ */
+function closeNativeDialog(dialog: HTMLDialogElement) {
+    const document = dialog.ownerDocument
+    const focused = document.activeElement
+    dialog.close()
+    const field = document.activeElement
+    if (field === focused || !(field instanceof HTMLElement)) return
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field.isContentEditable) {
+        field.blur()
+        field.focus({ preventScroll: true })
+    }
+}
+
 /** Controls modal behavior while the consumer owns rendering and transitions. */
 export function createDialogController(options: DialogControllerOptions): DialogController {
     const native =
@@ -96,7 +113,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
             : !child && element.contains(element.ownerDocument.activeElement)
         cleanups.forEach((cleanup) => cleanup())
         cleanups = []
-        if (native && (element as HTMLDialogElement).open) (element as HTMLDialogElement).close()
+        if (native && (element as HTMLDialogElement).open) closeNativeDialog(element as HTMLDialogElement)
         if (restoreFocus && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
         mounted = null
     }

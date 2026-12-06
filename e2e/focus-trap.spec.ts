@@ -81,6 +81,43 @@ for (const native of [false, true]) {
     })
 }
 
+test('typing continues in the field a native dialog hands focus back to as a click closes it', async ({ page }) => {
+    await page.evaluate(async () => {
+        const modulePath = '/src/index.ts'
+        const { createDialogController } = await import(modulePath)
+        function mount(name: string) {
+            const dialog = document.body.appendChild(document.createElement('dialog'))
+            dialog.innerHTML = name === 'parent' ? '<input id="title">' : '<button>Cancel</button>'
+            const controller = createDialogController({
+                dialog: () => dialog,
+                panel: () => dialog,
+                onOpenChange: (open: boolean) => {
+                    if (!open) dialog.remove()
+                },
+            })
+            controller.open()
+            controller.mount()
+            dialog.querySelector('button')?.addEventListener('click', () => void controller.close())
+            return dialog
+        }
+        mount('parent')
+            .querySelector('input')!
+            .addEventListener('keydown', (event) => {
+                if (event.key !== 'Enter') return
+                // Keep Enter from clicking the button that takes focus in the child
+                event.preventDefault()
+                mount('child')
+            })
+    })
+    await page.locator('#title').click()
+    await page.keyboard.type('Release')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.locator('#title')).toBeFocused()
+    await page.keyboard.type(' notes')
+    await expect(page.locator('#title')).toHaveValue('Release notes')
+})
+
 for (const tail of [0, 80]) {
     test(`hidden inputs are skipped for focus and keyboard boundaries with ${tail} decorative nodes`, async ({
         page,
