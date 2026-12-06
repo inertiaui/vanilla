@@ -1,3 +1,5 @@
+import { chromium } from '@playwright/test'
+
 import { test, expect } from './test'
 
 for (const mode of ['generic', 'top-layer', 'mixed']) {
@@ -988,6 +990,62 @@ test.describe('positionTopLayerPopover', () => {
         await expect(panel).toBeHidden()
         await page.locator('#clip').evaluate((el) => (el.scrollTop = 0))
         await expect(panel).toBeVisible()
+    })
+
+    test('keeps an opted-in popover that holds focus visible while its window lacks focus', async ({ baseURL }) => {
+        // The headless shell keeps every page focused, while full Chromium moves window focus to a new tab.
+        const browser = await chromium.launch({ channel: 'chromium' })
+        const context = await browser.newContext({ baseURL })
+        const page = await context.newPage()
+
+        try {
+            // Playwright reports every page as focused unless focus emulation is off.
+            await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
+            await page.goto('/e2e/pages/position.html')
+            await page.bringToFront()
+            await page.evaluate(async () => {
+                const { autoUpdateTopLayerPopover, positionTopLayerPopover } = await import('/src/index.ts')
+                const reference = document.createElement('button')
+                const popover = document.createElement('div')
+                const spacer = document.createElement('div')
+
+                reference.textContent = 'Trigger'
+                reference.style.cssText = 'position: absolute; left: 40px; top: 20px; height: 40px'
+                spacer.style.height = '3000px'
+                popover.id = 'focused-panel'
+                popover.setAttribute('popover', 'manual')
+                popover.style.cssText = 'margin: 0; padding: 0; border: 0; width: 200px'
+                popover.innerHTML = '<div style="height: 150px"></div><button id="focused-panel-button">Delete</button>'
+                document.body.append(spacer, reference, popover)
+                window.scrollTo(0, 0)
+                popover.showPopover()
+
+                const update = () =>
+                    positionTopLayerPopover(reference, popover, { placement: 'bottom-start', anchorPositioning: false })
+                autoUpdateTopLayerPopover(reference, popover, update, { keepVisibleWhileFocused: true })
+                update()
+            })
+
+            const panel = page.locator('#focused-panel')
+            const button = page.locator('#focused-panel-button')
+            await button.focus()
+            await button.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+            await expect(panel).toBeVisible()
+
+            // Another tab takes window focus, as switching apps does, and the button gets a focusout.
+            await (await context.newPage()).bringToFront()
+            await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false)
+            await page.evaluate(
+                () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+            )
+            await expect(panel).toBeVisible()
+
+            await page.bringToFront()
+            await expect(button).toBeFocused()
+            await expect(panel).toBeVisible()
+        } finally {
+            await browser.close()
+        }
     })
 
     for (const anchorPositioning of [false, true]) {

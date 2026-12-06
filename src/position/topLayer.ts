@@ -206,6 +206,29 @@ function scrollsWithDocument(reference: HTMLElement): boolean {
 }
 
 /**
+ * Determine whether focus is inside the element, in its shadow trees or in content slotted into it.
+ * Unlike `:focus-within`, this stays true while the window lacks focus, as when switching apps.
+ */
+function holdsFocus(element: HTMLElement): boolean {
+    let focused = element.ownerDocument.activeElement
+
+    while (focused?.shadowRoot?.activeElement) {
+        focused = focused.shadowRoot.activeElement
+    }
+
+    for (let ancestor: Element | null = focused; ancestor; ) {
+        if (ancestor === element) {
+            return true
+        }
+
+        ancestor =
+            ancestor.assignedSlot ?? ancestor.parentElement ?? ((ancestor.getRootNode() as ShadowRoot).host || null)
+    }
+
+    return false
+}
+
+/**
  * Choose how to position a popover without CSS anchors. Scripts move it after the page scrolls,
  * so a fixed popover trails a frame behind scrolling that runs off the main thread, as in Safari.
  * An absolute popover in the top layer is placed relative to the initial containing block, so it
@@ -625,7 +648,7 @@ export function autoUpdateTopLayerPopover(
             return
         }
 
-        if (!keepVisibleWhileFocused || !floating.matches(':focus-within')) {
+        if (!keepVisibleWhileFocused || !holdsFocus(floating)) {
             parkPopover()
         }
     }
