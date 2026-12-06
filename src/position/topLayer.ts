@@ -209,11 +209,8 @@ function scrollsWithDocument(reference: HTMLElement): boolean {
  * Determine whether focus is inside the element, in its shadow trees or in content slotted into it.
  */
 function holdsFocus(element: Element): boolean {
-    if (element.ownerDocument.hasFocus()) {
-        return element.matches(':focus-within')
-    }
-
-    // An inactive tab loses :focus-within, but each root remembers its active element.
+    // Each root remembers its active element. :focus-within stops matching while the window lacks focus,
+    // and Chrome can leave it off a popover whose nested popover holds focus.
     const root = element.getRootNode() as Document | ShadowRoot
     if (element.contains(root.activeElement)) {
         return true

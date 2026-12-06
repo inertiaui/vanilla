@@ -954,6 +954,34 @@ test.describe('positionTopLayerPopover', () => {
         expect(result.restored).toBe('visible')
     })
 
+    test('keeps an opted-in panel visible while its nested popover holds focus', async ({ page }) => {
+        await page.evaluate(async () => {
+            const { autoUpdateTopLayerPopover } = await import('/src/index.ts')
+            document.body.innerHTML = `
+                <button id="bell" popovertarget="inbox">Inbox</button>
+                <div id="inbox" popover>
+                    <button popovertarget="actions">Actions</button>
+                    <div id="actions" popover><button>Pause</button></div>
+                </div>
+            `
+            document.body.style.height = '3000px'
+            autoUpdateTopLayerPopover(document.getElementById('bell'), document.getElementById('inbox'), () => {}, {
+                keepVisibleWhileFocused: true,
+            })
+        })
+
+        await page.getByRole('button', { name: 'Inbox' }).click()
+        await page.getByRole('button', { name: 'Actions' }).click()
+        const pause = page.getByRole('button', { name: 'Pause' })
+        await pause.focus()
+        await page.evaluate(() => window.scrollTo(0, 200))
+        await expect(page.locator('#bell')).not.toBeInViewport()
+        await expect(pause).toBeFocused()
+        await pause.click()
+        await pause.blur()
+        await expect(page.locator('#inbox')).toBeHidden()
+    })
+
     test('hides an opted-in popover after focus leaves a slotted control and its trigger is still clipped', async ({
         page,
     }) => {
@@ -1001,9 +1029,9 @@ test.describe('positionTopLayerPopover', () => {
         const page = await context.newPage()
 
         try {
-            // Playwright reports every page as focused unless focus emulation is off.
-            await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
             await page.goto('/e2e/pages/position.html')
+            // Playwright reports every page as focused unless focus emulation is off, which a navigation turns back on.
+            await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
             const otherTab = await context.newPage()
             await page.bringToFront()
             const fixture = await page.evaluateHandle(async () => {
