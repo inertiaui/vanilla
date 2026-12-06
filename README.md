@@ -1229,7 +1229,9 @@ await dialog.close()
 
 Div-based dialogs focus the first focusable element by default. To keep focus on an already focused descendant or honor an `autofocus` attribute, pass `preferAutofocus: true`. Native dialogs leave initial focus to the browser.
 
-Chromium can return focus to a text input or textarea without restoring its caret after a click closes a native modal. To continue typing at the previous selection, set `restoreInputCaret: true` on the modal that closes. For a field in a closed shadow root, mount the modal in that root so it can read the selection. This option is off by default and doesn't apply to `contenteditable` elements.
+In Chromium, an input or textarea may regain focus but ignore keystrokes after a click closes a native modal. To continue typing, set `restoreInputCaret: true` on the modal that closes. The controller restores the field's selection where supported. For inputs without a selection API, such as email and number inputs, it blurs and refocuses the field without scrolling.
+
+For a field in a closed shadow root, mount the modal in that root. This option is off by default and doesn't apply to `contenteditable` elements.
 
 To cover the scrollbar with a modal backdrop, pass `fullWidthBackdrop: true` to `createDialogController`. See [Fixed Elements](#fixed-elements) for fixed headers and buttons.
 

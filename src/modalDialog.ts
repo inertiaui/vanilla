@@ -27,7 +27,7 @@ export interface DialogControllerOptions extends ScrollLockOptions {
     modal?: boolean
     /** Keep focus inside a div-based dialog or prefer its autofocus control on mount. */
     preferAutofocus?: boolean
-    /** Let a text input or textarea resume typing after a click closes this native modal. */
+    /** Restore typing in an input or textarea after a click closes this native modal. */
     restoreInputCaret?: boolean
     /** Accept a second Escape press while a modal above this dialog is closing. */
     acceptEscapeDuringChildLeave?: boolean
@@ -74,13 +74,18 @@ function focusedTextField(element: Element): TextField | null {
 }
 
 function closeNativeDialog(dialog: HTMLDialogElement, field: TextField | null) {
-    if (!field || field.selectionStart === null) return dialog.close()
+    if (!field) return dialog.close()
 
-    // A click can leave Chromium's selection inside the dialog. The field still knows its
-    // range until close() hands focus back, so restore that range without another blur.
+    // A click can leave Chromium's selection inside the dialog. Save the field's range
+    // before close() hands focus back. Inputs without a selection API need a fresh focus.
     const { selectionStart, selectionEnd, selectionDirection } = field
     dialog.close()
-    if (field.matches(':focus') && field.selectionStart !== null) {
+    if (!field.matches(':focus')) return
+
+    if (field.selectionStart === null) {
+        field.blur()
+        field.focus({ preventScroll: true })
+    } else if (selectionStart !== null) {
         field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined)
     }
 }
