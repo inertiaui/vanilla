@@ -27,6 +27,8 @@ export interface DialogControllerOptions extends ScrollLockOptions {
     modal?: boolean
     /** Keep focus inside a div-based dialog or prefer its autofocus control on mount. */
     preferAutofocus?: boolean
+    /** Let a text input or textarea resume typing after a click closes this native modal. */
+    restoreInputCaret?: boolean
     /** Accept a second Escape press while a modal above this dialog is closing. */
     acceptEscapeDuringChildLeave?: boolean
     onOpenChange?: (open: boolean) => void
@@ -44,9 +46,12 @@ export interface DialogController {
     cleanup: CleanupFunction
 }
 
+type TextField = HTMLInputElement | HTMLTextAreaElement
+
 interface MountedDialog {
     element: HTMLElement
     previousFocus: HTMLElement | null
+    caretField: TextField | null
     restoreFocus: boolean
     readonly closing: boolean
 }
@@ -60,20 +65,23 @@ function topModalDialog(skipClosing = false): HTMLElement | undefined {
     }
 }
 
-/**
- * Close a native dialog. Chromium hands focus back to a text field without its caret
- * when a click inside the dialog moved the selection there, so typing goes nowhere until
- * the field focuses again, and focus() does nothing on the element that has focus.
- */
-function closeNativeDialog(dialog: HTMLDialogElement) {
-    const document = dialog.ownerDocument
-    const focused = document.activeElement
+function focusedTextField(element: Element): TextField | null {
+    const root = element.getRootNode() as Document | ShadowRoot
+    let field = root.activeElement
+    if (!field && root instanceof ShadowRoot) return focusedTextField(root.host)
+    while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement
+    return field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field : null
+}
+
+function closeNativeDialog(dialog: HTMLDialogElement, field: TextField | null) {
+    if (!field || field.selectionStart === null) return dialog.close()
+
+    // A click can leave Chromium's selection inside the dialog. The field still knows its
+    // range until close() hands focus back, so restore that range without another blur.
+    const { selectionStart, selectionEnd, selectionDirection } = field
     dialog.close()
-    const field = document.activeElement
-    if (field === focused || !(field instanceof HTMLElement)) return
-    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field.isContentEditable) {
-        field.blur()
-        field.focus({ preventScroll: true })
+    if (field.matches(':focus') && field.selectionStart !== null) {
+        field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined)
     }
 }
 
@@ -113,7 +121,9 @@ export function createDialogController(options: DialogControllerOptions): Dialog
             : !child && element.contains(element.ownerDocument.activeElement)
         cleanups.forEach((cleanup) => cleanup())
         cleanups = []
-        if (native && (element as HTMLDialogElement).open) closeNativeDialog(element as HTMLDialogElement)
+        if (native && (element as HTMLDialogElement).open) {
+            closeNativeDialog(element as HTMLDialogElement, top ? mounted.caretField : null)
+        }
         if (restoreFocus && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
         mounted = null
     }
@@ -206,15 +216,16 @@ export function createDialogController(options: DialogControllerOptions): Dialog
         const panel = options.panel()
         if (!open || !dialog || !panel) return
         cleanup()
+        modal = options.modal !== false
         mounted = {
             element: dialog,
             previousFocus: dialog.ownerDocument.activeElement as HTMLElement | null,
+            caretField: native && modal && options.restoreInputCaret ? focusedTextField(dialog) : null,
             restoreFocus: !native,
             get closing() {
                 return closing
             },
         }
-        modal = options.modal !== false
 
         if (modal) {
             modalDialogs.push(mounted)
