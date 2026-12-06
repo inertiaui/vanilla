@@ -121,17 +121,23 @@ describe('createSwipeDismiss', () => {
 
         expect(ends[0][0].velocity).toBeCloseTo(0.625)
         expect(ends[0][1]).toBe(true)
+
+        // A short flick may arrive as just one move before the release.
+        pointer(element, 'pointerdown', 100, 300, 300)
+        pointer(element, 'pointermove', 124, 300, 316)
+        pointer(element, 'pointerup', 124, 300, 318)
+        expect(ends[1][0].velocity).toBeCloseTo(1.5)
+        expect(ends[1][1]).toBe(true)
     })
 
     it('does not dismiss on a flick back, even past the threshold', () => {
         const { ends } = swipeable()
 
         pointer(element, 'pointerdown', 100, 300, 0)
-        pointer(element, 'pointermove', 300, 300, 16)
-        pointer(element, 'pointermove', 300, 300, 200)
-        pointer(element, 'pointermove', 260, 300, 216)
-        pointer(element, 'pointermove', 230, 300, 232)
-        pointer(element, 'pointerup', 230, 300, 240)
+        pointer(element, 'pointermove', 120, 300, 12)
+        pointer(element, 'pointermove', 280, 300, 55)
+        pointer(element, 'pointermove', 230, 300, 75)
+        pointer(element, 'pointerup', 230, 300, 77)
 
         expect(ends[0][0].offset).toBe(130)
         expect(ends[0][0].velocity).toBeLessThan(-0.5)
@@ -321,12 +327,27 @@ describe('createSwipeDismiss', () => {
         pointer(element, 'pointercancel', 300, 300, 170)
 
         drag(element, [100, 300], [300, 300], { release: false })
-        pointer(element, 'pointerdown', 150, 200, 170, { pointerId: 2, isPrimary: false })
+        pointer(document.body, 'pointerdown', 150, 200, 170, { pointerId: 2, isPrimary: false })
+        pointer(element, 'pointerup', 300, 300, 180)
 
         expect(ends.map(([state, dismiss]) => [state.offset, dismiss])).toEqual([
             [200, false],
             [200, false],
         ])
+    })
+
+    it('lets the innermost eligible swipeable element own the press', () => {
+        const outer = swipeable()
+        const child = element.appendChild(document.createElement('div'))
+        const onEnd = vi.fn()
+        const inner = createSwipeDismiss(child, { edges: ['right'], onEnd })
+        drag(child, [20, 50], [220, 50])
+        expect(onEnd).toHaveBeenCalledOnce()
+        expect(outer.ends).toHaveLength(0)
+
+        inner.cleanup()
+        drag(child, [20, 50], [220, 50])
+        expect(outer.ends[0][1]).toBe(true)
     })
 
     it('leaves the press alone when onStart returns false', () => {

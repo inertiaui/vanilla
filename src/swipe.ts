@@ -65,8 +65,11 @@ const SPEED_WINDOW = 100
  */
 const IGNORED = 'input, textarea, select, video, audio, [role="slider"], [draggable="true"]'
 
+// The innermost eligible controller sees the bubbling press first. Leave the event alone for other listeners.
+const claimedPresses = new WeakSet<PointerEvent>()
+
 interface Press {
-    target: Element
+    path: Element[]
     pointerId: number
     edges: readonly SwipeEdge[]
     origin: PointerDragPoint
@@ -88,23 +91,29 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
     let cleaned = false
 
     function start(event: PointerEvent): void {
-        if (press) {
-            // A second finger, such as to zoom
-            cancel()
-
-            return
-        }
-
-        const target = event.target instanceof Element ? event.target : null
         const pointerType = !options.pointerTypes || options.pointerTypes.includes(event.pointerType)
 
-        if (!target || !pointerType || event.button !== 0 || !event.isPrimary || event.defaultPrevented) {
+        if (
+            press ||
+            claimedPresses.has(event) ||
+            !pointerType ||
+            event.button !== 0 ||
+            !event.isPrimary ||
+            event.defaultPrevented
+        ) {
             return
         }
 
-        const control = target.closest(ignored)
-
-        if ((control && element.contains(control)) || (target as HTMLElement).isContentEditable || hasSelection()) {
+        const targets = event.composedPath()
+        const path = targets
+            .slice(0, targets.indexOf(element) + 1)
+            .filter((node): node is Element => node instanceof Element)
+        if (
+            !path.length ||
+            path.some((node) => node.matches(ignored)) ||
+            (path[0] as HTMLElement).isContentEditable ||
+            hasSelection()
+        ) {
             return
         }
 
@@ -114,17 +123,25 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
             return
         }
 
+        claimedPresses.add(event)
         press = {
-            target,
+            path,
             pointerId: event.pointerId,
             edges,
             origin: { x: event.clientX, y: event.clientY },
             state: null,
-            samples: [],
+            samples: [{ time: event.timeStamp, offset: 0 }],
         }
+        document.addEventListener('pointerdown', otherPointer, true)
         document.addEventListener('pointermove', move, true)
         document.addEventListener('pointerup', release, true)
         document.addEventListener('pointercancel', release, true)
+    }
+
+    function otherPointer(event: PointerEvent): void {
+        if (press && event.pointerId !== press.pointerId && event.pointerType === 'touch') {
+            cancel()
+        }
     }
 
     /**
@@ -142,14 +159,14 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
             return
         }
 
-        if (along <= 0 || across > along || canScrollToward(current.target, edge) || hasSelection()) {
+        if (along <= 0 || across > along || current.path.some((node) => scrollsToward(node, edge)) || hasSelection()) {
             stop()
 
             return
         }
 
         const state: SwipeDismissState = {
-            target: current.target,
+            target: current.path[0],
             pointerId: current.pointerId,
             edge,
             origin: current.origin,
@@ -168,6 +185,21 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
         }
 
         current.state = state
+        suppressSwipeClick(document, current.pointerId)
+
+        // Capture only after a swipe starts, so taps and native scrolling keep their original target.
+        try {
+            state.target.setPointerCapture(current.pointerId)
+        } catch {
+            // Synthetic events have no active pointer to capture.
+        }
+        document.addEventListener('lostpointercapture', lostCapture, true)
+    }
+
+    function lostCapture(event: PointerEvent): void {
+        if (press?.pointerId === event.pointerId && !press.state?.target.hasPointerCapture?.(event.pointerId)) {
+            cancel()
+        }
     }
 
     function move(event: PointerEvent): void {
@@ -256,7 +288,14 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
     }
 
     function stop(): void {
+        const target = press?.state?.target
+        document.removeEventListener('lostpointercapture', lostCapture, true)
+        if (press && target?.hasPointerCapture?.(press.pointerId)) {
+            target.releasePointerCapture(press.pointerId)
+        }
+
         press = null
+        document.removeEventListener('pointerdown', otherPointer, true)
         document.removeEventListener('pointermove', move, true)
         document.removeEventListener('pointerup', release, true)
         document.removeEventListener('pointercancel', release, true)
@@ -283,19 +322,6 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
         )
     }
 
-    /**
-     * Whether an element between the target and this element scrolls when the pointer moves toward the edge.
-     */
-    function canScrollToward(target: Element, edge: SwipeEdge): boolean {
-        for (let node: Element | null = target; node && node !== element.parentElement; node = node.parentElement) {
-            if (scrollsToward(node, edge)) {
-                return true
-            }
-        }
-
-        return false
-    }
-
     element.addEventListener('pointerdown', start)
     element.addEventListener('touchmove', onTouchMove, { passive: false })
 
@@ -313,6 +339,27 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
     }
 }
 
+// A recognized swipe isn't a click, even if the consumer cancels it or unmounts in onEnd.
+function suppressSwipeClick(document: Document, pointerId: number): void {
+    function clear() {
+        document.removeEventListener('click', suppress, true)
+        document.removeEventListener('pointerdown', clear, true)
+    }
+
+    function suppress(event: MouseEvent) {
+        if (event.detail === 0 || ('pointerId' in event && event.pointerId !== pointerId)) {
+            return
+        }
+
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        clear()
+    }
+
+    document.addEventListener('click', suppress, true)
+    document.addEventListener('pointerdown', clear, true)
+}
+
 /**
  * How far a move goes toward the edge, in pixels.
  */
@@ -324,14 +371,22 @@ function toward(edge: SwipeEdge, x: number, y: number): number {
  * How fast the samples moved toward the edge, unless the pointer rested since the last one.
  */
 function speed(samples: Array<{ time: number; offset: number }>, now: number): number {
-    const [first] = samples
     const last = samples[samples.length - 1]
 
-    if (!last || last.time <= first.time || now - last.time > SPEED_WINDOW) {
+    if (now - last.time > SPEED_WINDOW) {
         return 0
     }
 
-    return (last.offset - first.offset) / (last.time - first.time)
+    // Only the final run in one direction counts. Earlier outward motion must not mask a flick back.
+    let first = last
+    for (let i = samples.length - 2; i >= 0; i--) {
+        const previous = samples[i]
+        if (last.offset > first.offset && previous.offset > first.offset) break
+        if (last.offset < first.offset && previous.offset < first.offset) break
+        first = previous
+    }
+
+    return last.time > first.time ? (last.offset - first.offset) / (last.time - first.time) : 0
 }
 
 /**
