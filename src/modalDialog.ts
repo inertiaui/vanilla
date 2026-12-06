@@ -43,6 +43,15 @@ export interface DialogController {
 }
 
 const modalDialogs: HTMLElement[] = []
+// Dialogs that play their leave transition still hold focus, but no longer take Escape.
+const leavingDialogs = new WeakSet<HTMLElement>()
+
+/** The modal dialog that takes Escape: the top one that isn't leaving. */
+function topModalDialog(): HTMLElement | undefined {
+    for (let index = modalDialogs.length - 1; index >= 0; index--) {
+        if (!leavingDialogs.has(modalDialogs[index])) return modalDialogs[index]
+    }
+}
 
 /** Controls modal behavior while the consumer owns rendering and transitions. */
 export function createDialogController(options: DialogControllerOptions): DialogController {
@@ -61,6 +70,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
     function cleanup() {
         revision++
         closing = false
+        if (mounted) leavingDialogs.delete(mounted)
         const top = modal && modalDialogs[modalDialogs.length - 1] === mounted
         if (top) {
             modalDialogs.pop()
@@ -82,6 +92,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
         revision++
         if (closing) {
             closing = false
+            if (mounted) leavingDialogs.delete(mounted)
             void options.transition?.(true)
         }
         if (open) return
@@ -92,6 +103,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
     async function close() {
         if (!open || closing) return
         closing = true
+        if (mounted) leavingDialogs.add(mounted)
         const current = ++revision
         await options.transition?.(false)
         if (current !== revision) return
@@ -107,6 +119,12 @@ export function createDialogController(options: DialogControllerOptions): Dialog
         if (native) {
             const cancel = (event: Event) => {
                 event.preventDefault()
+                // Escape on a dialog that plays its leave transition belongs to the dialog beneath it.
+                const top = topModalDialog()
+                if (top && top !== dialog) {
+                    top.dispatchEvent(new Event('cancel', { cancelable: true }))
+                    return
+                }
                 options.onCancel?.()
             }
             dialog.addEventListener('cancel', cancel)
@@ -125,7 +143,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
         cleanups.push(createFocusTrap(panel, { preferAutofocus: options.preferAutofocus, returnFocus: false }))
         cleanups.push(
             onEscapeKey((event) => {
-                if (event.defaultPrevented || modalDialogs[modalDialogs.length - 1] !== dialog) return
+                if (event.defaultPrevented || topModalDialog() !== dialog) return
                 event.preventDefault()
                 event.stopPropagation()
                 options.onCancel?.()
@@ -137,7 +155,7 @@ export function createDialogController(options: DialogControllerOptions): Dialog
         const keydown = (event: KeyboardEvent) => {
             if (event.key !== 'Escape' || event.defaultPrevented) return
             // A nested modal handles Escape later, on the document or through a native cancel event.
-            const topModal = modalDialogs[modalDialogs.length - 1]
+            const topModal = topModalDialog()
             const nearestDialog = event.composedPath().find((target) => target === dialog || target === topModal)
             if (nearestDialog !== dialog) return
             event.preventDefault()

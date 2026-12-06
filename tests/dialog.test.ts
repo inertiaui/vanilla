@@ -628,6 +628,52 @@ describe('dialog controller modes', () => {
         }
     })
 
+    it.each([true, false])(
+        'hands Escape to the dialog beneath while the top one leaves (native=%s)',
+        async (native) => {
+            const { createDialogController } = await import('../src/modalDialog')
+            const base = setup(native ? 'dialog' : 'div')
+            const top = setup(native ? 'dialog' : 'div')
+            const baseCancel = vi.fn()
+            const topCancel = vi.fn()
+            let finishLeave = () => {}
+            const baseController = createDialogController({
+                dialog: () => base.dialog,
+                panel: () => base.panel,
+                native,
+                onCancel: baseCancel,
+            })
+            const topController = createDialogController({
+                dialog: () => top.dialog,
+                panel: () => top.panel,
+                native,
+                onCancel: topCancel,
+                transition: (visible) =>
+                    visible ? undefined : new Promise<void>((resolve) => (finishLeave = resolve)),
+            })
+            baseController.open()
+            baseController.mount()
+            topController.open()
+            topController.mount()
+            const leaving = topController.close()
+            try {
+                if (native) {
+                    top.dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+                } else {
+                    document.dispatchEvent(
+                        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+                    )
+                }
+                expect(topCancel).not.toHaveBeenCalled()
+                expect(baseCancel).toHaveBeenCalledTimes(1)
+            } finally {
+                finishLeave()
+                await leaving
+                await baseController.close()
+            }
+        },
+    )
+
     it('closes a non-modal dialog on Escape only while focus is inside it', async () => {
         const { createDialogController } = await import('../src/modalDialog')
         const base = setup('dialog')
