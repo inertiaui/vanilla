@@ -65,12 +65,12 @@ const SPEED_WINDOW = 100
  */
 const IGNORED = 'input, textarea, select, video, audio, [role="slider"], [draggable="true"]'
 
-// The innermost eligible controller sees the bubbling press first. Leave the event alone for other listeners.
+// Nested controllers decide from the inside out: pointerdown registers their move listeners in bubbling order.
 const claimedPresses = new WeakSet<PointerEvent>()
 
 interface Press {
     path: Element[]
-    pointerId: number
+    down: PointerEvent
     edges: readonly SwipeEdge[]
     origin: PointerDragPoint
     /** The swipe, once the press turned into one. */
@@ -93,14 +93,7 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
     function start(event: PointerEvent): void {
         const pointerType = !options.pointerTypes || options.pointerTypes.includes(event.pointerType)
 
-        if (
-            press ||
-            claimedPresses.has(event) ||
-            !pointerType ||
-            event.button !== 0 ||
-            !event.isPrimary ||
-            event.defaultPrevented
-        ) {
+        if (press || !pointerType || event.button !== 0 || !event.isPrimary || event.defaultPrevented) {
             return
         }
 
@@ -123,10 +116,9 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
             return
         }
 
-        claimedPresses.add(event)
         press = {
             path,
-            pointerId: event.pointerId,
+            down: event,
             edges,
             origin: { x: event.clientX, y: event.clientY },
             state: null,
@@ -139,7 +131,7 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
     }
 
     function otherPointer(event: PointerEvent): void {
-        if (press && event.pointerId !== press.pointerId && event.pointerType === 'touch') {
+        if (press && event.pointerId !== press.down.pointerId && event.pointerType === 'touch') {
             cancel()
         }
     }
@@ -149,6 +141,12 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
      * first touch move, which is the last chance to keep the browser from scrolling.
      */
     function decide(current: Press, event: PointerEvent | Touch, early: boolean): void {
+        if (claimedPresses.has(current.down)) {
+            stop()
+
+            return
+        }
+
         const x = event.clientX - current.origin.x
         const y = event.clientY - current.origin.y
         const edge = current.edges.reduce((best, next) => (toward(next, x, y) > toward(best, x, y) ? next : best))
@@ -167,7 +165,7 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
 
         const state: SwipeDismissState = {
             target: current.path[0],
-            pointerId: current.pointerId,
+            pointerId: current.down.pointerId,
             edge,
             origin: current.origin,
             delta: { x, y },
@@ -184,12 +182,13 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
             return
         }
 
+        claimedPresses.add(current.down)
         current.state = state
-        suppressSwipeClick(document, current.pointerId)
+        suppressSwipeClick(document, current.down.pointerId)
 
         // Capture only after a swipe starts, so taps and native scrolling keep their original target.
         try {
-            state.target.setPointerCapture(current.pointerId)
+            state.target.setPointerCapture(current.down.pointerId)
         } catch {
             // Synthetic events have no active pointer to capture.
         }
@@ -197,13 +196,13 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
     }
 
     function lostCapture(event: PointerEvent): void {
-        if (press?.pointerId === event.pointerId && !press.state?.target.hasPointerCapture?.(event.pointerId)) {
+        if (press?.down.pointerId === event.pointerId && !press.state?.target.hasPointerCapture?.(event.pointerId)) {
             cancel()
         }
     }
 
     function move(event: PointerEvent): void {
-        if (!press || event.pointerId !== press.pointerId) {
+        if (!press || event.pointerId !== press.down.pointerId) {
             return
         }
 
@@ -249,7 +248,7 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
     }
 
     function release(event: PointerEvent): void {
-        if (!press || event.pointerId !== press.pointerId) {
+        if (!press || event.pointerId !== press.down.pointerId) {
             return
         }
 
@@ -290,8 +289,8 @@ export function createSwipeDismiss(element: HTMLElement, options: SwipeDismissOp
     function stop(): void {
         const target = press?.state?.target
         document.removeEventListener('lostpointercapture', lostCapture, true)
-        if (press && target?.hasPointerCapture?.(press.pointerId)) {
-            target.releasePointerCapture(press.pointerId)
+        if (press && target?.hasPointerCapture?.(press.down.pointerId)) {
+            target.releasePointerCapture(press.down.pointerId)
         }
 
         press = null

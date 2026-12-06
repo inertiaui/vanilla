@@ -350,14 +350,31 @@ describe('createSwipeDismiss', () => {
         expect(outer.ends[0][1]).toBe(true)
     })
 
-    it('leaves the press alone when onStart returns false', () => {
-        const { swipe, moves, ends } = swipeable(['right'], { onStart: () => false })
+    it('swipes the sheet down when a vertical drag starts on a horizontally swipeable toast', () => {
+        const sheet = swipeable(['bottom'])
+        const toast = element.appendChild(document.createElement('div'))
+        const onEnd = vi.fn()
+        createSwipeDismiss(toast, { edges: ['left', 'right'], onEnd })
 
-        drag(element, [100, 300], [350, 300])
+        drag(toast, [200, 100], [200, 400])
+
+        expect(sheet.ends).toEqual([[expect.objectContaining({ edge: 'bottom', offset: 300 }), true]])
+        expect(onEnd).not.toHaveBeenCalled()
+    })
+
+    it('leaves the press alone when onStart returns false', () => {
+        const sheet = swipeable()
+        const toast = element.appendChild(document.createElement('div'))
+        const onMove = vi.fn()
+        const onEnd = vi.fn()
+        const swipe = createSwipeDismiss(toast, { edges: ['right'], onStart: () => false, onMove, onEnd })
+
+        drag(toast, [100, 300], [350, 300])
 
         expect(swipe.swiping).toBe(false)
-        expect(moves).toHaveLength(0)
-        expect(ends).toHaveLength(0)
+        expect(onMove).not.toHaveBeenCalled()
+        expect(onEnd).not.toHaveBeenCalled()
+        expect(sheet.ends).toEqual([[expect.objectContaining({ edge: 'right', offset: 250 }), true]])
     })
 
     it('ends the active swipe without dismissing and stops listening on cleanup', () => {

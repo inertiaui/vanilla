@@ -112,6 +112,36 @@ test.describe('createSwipeDismiss', () => {
         await expect(page.locator('#offset')).toHaveText('140')
     })
 
+    test('swipes a nested toast sideways and its sheet down', async ({ page }) => {
+        await page.locator('#sheet').evaluate(async (sheet) => {
+            const { createSwipeDismiss } = await import('/src/index.ts')
+            const toast = sheet.appendChild(document.createElement('div'))
+            toast.id = 'toast'
+            toast.textContent = 'Saved'
+            createSwipeDismiss(toast, {
+                edges: ['left', 'right'],
+                onEnd: (_, dismiss) => {
+                    if (dismiss) toast.textContent = 'Dismissed'
+                },
+            })
+        })
+
+        const start = await point(page, '#toast')
+        await page.mouse.move(start.x, start.y)
+        await page.mouse.down()
+        await page.mouse.move(start.x + 120, start.y, { steps: 5 })
+        await page.mouse.up()
+        await expect(page.locator('#toast')).toHaveText('Dismissed')
+        await expect(page.locator('#end')).toHaveText('none')
+
+        await page.mouse.move(start.x, start.y)
+        await page.mouse.down()
+        await page.mouse.move(start.x, start.y + 150, { steps: 5 })
+        await page.mouse.up()
+        await expect(page.locator('#end')).toHaveText('dismissed')
+        await expect(page.locator('#offset')).toHaveText('150')
+    })
+
     test('leaves shadow controls and scrollable content alone until the list reaches its edge', async ({ page }) => {
         await page.locator('#sheet').evaluate((sheet) => {
             const root = sheet.attachShadow({ mode: 'open' })
