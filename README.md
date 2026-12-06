@@ -29,6 +29,7 @@ npm install @inertiaui/vanilla
 - [Listbox Helpers](#listbox-helpers)
 - [Reorder](#reorder)
 - [Pointer Drag](#pointer-drag)
+- [Swipe to Dismiss](#swipe-to-dismiss)
 - [Positioning](#positioning)
 - [Native Popovers](#native-popovers)
 - [Tooltip Controllers](#tooltip-controllers)
@@ -750,6 +751,56 @@ drag.cleanup()
 | `onEnd` | `(state, cancelled) => void` | - | Called once when the drag ends. `cancelled` is `true` for `pointercancel`, a lost pointer capture, `cancel()`, and `cleanup()` |
 
 A press that starts a drag has its default action prevented, so it doesn't select text or start a native drag. The returned controller exposes `dragging`, `cancel()` to end the active drag as cancelled, and `cleanup()`.
+
+## Swipe to Dismiss
+
+`createSwipeDismiss(element, options)` lets the user swipe an element toward one of its edges to dismiss it, such as a bottom sheet, a drawer, or a toast. You move the element in `onMove` and decide what dismissing means in `onEnd`:
+
+```ts
+import { createSwipeDismiss } from '@inertiaui/vanilla'
+
+const swipe = createSwipeDismiss(sheet, {
+    edges: ['bottom'],
+    pointerTypes: ['touch', 'pen'],
+    onStart() {
+        sheet.dataset.swiping = ''
+    },
+    onMove(state) {
+        sheet.style.transform = `translateY(${state.offset}px)`
+    },
+    onEnd(state, dismiss) {
+        delete sheet.dataset.swiping
+        sheet.style.transform = ''
+
+        if (dismiss) {
+            closeSheet()
+        }
+    },
+})
+
+// Later, end an active swipe and stop listening
+swipe.cleanup()
+```
+
+A press turns into a swipe once it moves 8 pixels toward one of the edges. It stays a scroll or a tap when it moves away from the edges or across more than along them, when the content under it can still scroll toward the edge, or when text in the element is selected. On touch, the first `touchmove` decides right away, since it's the last chance to keep the browser from scrolling, and the swipe cancels the touch moves from then on. Presses on form fields, media, sliders, and draggable elements never start a swipe.
+
+Letting go dismisses when the swipe moved past a share of the element's size toward the edge, or when it flicked toward the edge from any distance. A flick back toward where it started never dismisses.
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `edges` | `SwipeEdge[] \| (event) => SwipeEdge[] \| null` | - | The edges a press may swipe toward: `top`, `right`, `bottom`, or `left`. Pass a function to decide when the press starts, and return `null` or an empty list to ignore it |
+| `pointerTypes` | `string[]` | All | The pointer types that swipe. Leave out `mouse` to keep mouse drags selecting text |
+| `ignore` | `string` | - | A selector for more elements a press never starts a swipe on |
+| `size` | `(edge) => number` | The element's width or height | The size of the element toward the edge, read when the swipe starts |
+| `threshold` | `number` | `0.3` | The share of its size a swipe moves before letting go dismisses |
+| `velocity` | `number` | `0.5` | How fast a flick toward the edge dismisses from any distance, in pixels per millisecond |
+| `onStart` | `(state) => boolean \| void` | - | Called when a press turns into a swipe. Return `false` to leave it to the browser |
+| `onMove` | `(state) => void` | - | Called for every move of the swiping pointer |
+| `onEnd` | `(state, dismiss) => void` | - | Called once when the swipe ends. `dismiss` is `false` for a short or slow release, `pointercancel`, a second finger, `cancel()`, and `cleanup()` |
+
+Every callback receives the swipe state: the `target` the press started on, the `pointerId`, the `edge` it moves toward, the `origin` and `delta` in client coordinates, the `offset` toward the edge, which never goes below `0`, the element's `size` toward the edge, and the `velocity` toward the edge in pixels per millisecond. The returned controller exposes `swiping`, `cancel()` to end the active swipe without dismissing, and `cleanup()`.
+
+Pass several edges to swipe toward whichever one the press moves to, such as `['left', 'right']` for a toast.
 
 ## Positioning
 
