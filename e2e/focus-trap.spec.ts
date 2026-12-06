@@ -81,6 +81,72 @@ for (const native of [false, true]) {
     })
 }
 
+test('only an opted-in native dialog repairs the input caret after a click closes it', async ({ page }) => {
+    async function dismiss(mode: 'browser' | 'default' | 'opt-in', type = 'text', shadow = false) {
+        const fixture = await page.evaluateHandle(
+            async ({ mode, type, shadow }) => {
+                const modulePath = '/src/index.ts'
+                const { createDialogController } = await import(modulePath)
+                const host = document.body.appendChild(document.createElement('div'))
+                const root = shadow ? host.attachShadow({ mode: 'closed' }) : host
+                const parent = root.appendChild(document.createElement('dialog'))
+                const input = parent.appendChild(document.createElement('input'))
+                input.type = type
+                const dialog = root.appendChild(document.createElement('dialog'))
+                const cancel = dialog.appendChild(document.createElement('button'))
+                cancel.textContent = 'Cancel'
+                parent.showModal()
+
+                const controller = createDialogController({
+                    dialog: () => dialog,
+                    panel: () => dialog,
+                    ...(mode === 'opt-in' && { restoreInputCaret: true }),
+                })
+                input.onkeydown = (event) => {
+                    if (event.key !== 'Enter') return
+                    event.preventDefault()
+                    if (mode === 'browser') return dialog.showModal()
+                    controller.open()
+                    controller.mount()
+                }
+                cancel.onclick = () => (mode === 'browser' ? dialog.close() : void controller.close())
+                const events: string[] = []
+                input.onblur = () => events.push('blur')
+                input.onfocus = () => events.push('focus')
+                return { host, input, cancel, events }
+            },
+            { mode, type, shadow },
+        )
+        const input = await fixture.getProperty('input')
+        await input.click()
+        await page.keyboard.type(type === 'email' ? 'editor@example' : 'Release draft')
+        if (type === 'text') await input.evaluate((el) => el.setSelectionRange(8, 13, 'backward'))
+        await page.keyboard.press('Enter')
+        await fixture.evaluate(({ events }) => (events.length = 0))
+        await (await fixture.getProperty('cancel')).click()
+        const selection = await input.evaluate((el) => [el.selectionStart, el.selectionEnd, el.selectionDirection])
+        await page.keyboard.type(type === 'email' ? '.com' : 'notes')
+        return fixture.evaluate(({ host, input, events }, selection) => {
+            const result = { value: input.value, selection, events: [...events] }
+            host.remove()
+            return result
+        }, selection)
+    }
+
+    // Compare with the browser instead of requiring Chromium to keep its caret bug.
+    for (const type of ['text', 'email']) {
+        expect(await dismiss('default', type)).toEqual(await dismiss('browser', type))
+    }
+    for (const shadow of [false, true]) {
+        expect(await dismiss('opt-in', 'text', shadow)).toEqual({
+            value: 'Release notes',
+            selection: [8, 13, 'backward'],
+            events: ['focus'],
+        })
+    }
+    expect((await dismiss('opt-in', 'email')).value).toBe('editor@example.com')
+})
+
 for (const tail of [0, 80]) {
     test(`hidden inputs are skipped for focus and keyboard boundaries with ${tail} decorative nodes`, async ({
         page,
