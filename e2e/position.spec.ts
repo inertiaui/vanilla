@@ -908,10 +908,9 @@ test.describe('positionTopLayerPopover', () => {
             window.scrollTo(0, 0)
             popover.showPopover()
 
-            const cleanup = autoUpdateTopLayerPopover(reference, popover, () =>
-                positionTopLayerPopover(reference, popover, options),
-            )
-            positionTopLayerPopover(reference, popover, options)
+            const update = () => positionTopLayerPopover(reference, popover, options)
+            const cleanup = autoUpdateTopLayerPopover(reference, popover, update, { keepVisibleWhileFocused: true })
+            update()
             await frames(5)
 
             // A popover that scrolls with the page scrolls it when its content is scrolled into view, as
@@ -951,6 +950,44 @@ test.describe('positionTopLayerPopover', () => {
         expect(result.focused.buttonFocused).toBe(true)
         expect(result.blurred).toBe('hidden')
         expect(result.restored).toBe('visible')
+    })
+
+    test('hides an opted-in popover after focus leaves a slotted control and its trigger is still clipped', async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            const { autoUpdateTopLayerPopover } = await import('/src/index.ts')
+            const host = document.body.appendChild(document.createElement('div'))
+            const root = host.attachShadow({ mode: 'open' })
+            root.innerHTML = `
+                <div id="clip" style="position: fixed; top: 300px; height: 80px; overflow: auto">
+                    <button id="trigger">Trigger</button><div style="height: 500px"></div>
+                </div>
+                <div id="panel" popover="manual"><slot></slot><button id="next">Next</button></div>
+            `
+            host.innerHTML = '<button id="slotted">Notification</button>'
+            const panel = root.getElementById('panel')!
+            panel.showPopover()
+            autoUpdateTopLayerPopover(root.getElementById('trigger'), panel, () => {}, {
+                keepVisibleWhileFocused: true,
+            })
+        })
+
+        const panel = page.locator('#panel')
+        const trigger = page.locator('#trigger')
+        const slotted = page.locator('#slotted')
+        await slotted.focus()
+        await page.locator('#clip').evaluate((el) => (el.scrollTop = 150))
+        await expect(trigger).not.toBeInViewport()
+        expect((await trigger.boundingBox())!.y).toBeGreaterThan(0)
+        await expect(slotted).toBeFocused()
+        await page.locator('#next').focus()
+        await expect(panel).toBeVisible()
+
+        await page.locator('#next').blur()
+        await expect(panel).toBeHidden()
+        await page.locator('#clip').evaluate((el) => (el.scrollTop = 0))
+        await expect(panel).toBeVisible()
     })
 
     for (const anchorPositioning of [false, true]) {
@@ -1126,6 +1163,10 @@ test.describe('positionTopLayerPopover', () => {
         })
         const countAfterStart = Number(await page.locator('#top-layer-auto-update-count').textContent())
 
+        const panel = page.locator('#top-layer-popover')
+        await panel.evaluate((el) => (el.tabIndex = -1))
+        await panel.focus()
+        await expect(panel).toBeFocused()
         await page.evaluate(() => window.scrollBy(0, 700))
         await page.waitForTimeout(100)
 
