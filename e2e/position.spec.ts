@@ -1029,9 +1029,9 @@ test.describe('positionTopLayerPopover', () => {
         const page = await context.newPage()
 
         try {
-            // Playwright reports every page as focused unless focus emulation is off.
-            await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
             await page.goto('/e2e/pages/position.html')
+            // Playwright reports every page as focused unless focus emulation is off, which a navigation turns back on.
+            await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
             const otherTab = await context.newPage()
             await page.bringToFront()
             const fixture = await page.evaluateHandle(async () => {
