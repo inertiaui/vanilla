@@ -1,5 +1,86 @@
 import { test, expect } from './test'
 
+test('requestClose cancels the addressed native dialog, not the modal above it', async ({ page }) => {
+    const canceled = await page.evaluate(async () => {
+        const modulePath = '/src/index.ts'
+        const { createDialogController } = await import(modulePath)
+        const canceled: string[] = []
+        const dialogs = ['parent', 'child'].map((name) => {
+            const dialog = document.body.appendChild(document.createElement('dialog'))
+            const controller = createDialogController({
+                dialog: () => dialog,
+                panel: () => dialog,
+                acceptEscapeDuringChildLeave: true,
+                onCancel: () => canceled.push(name),
+            })
+            controller.open()
+            controller.mount()
+            return dialog
+        })
+        dialogs[0].requestClose()
+        return canceled
+    })
+    expect(canceled).toEqual(['parent'])
+})
+
+for (const native of [false, true]) {
+    test(`a second Escape closes an opted-in parent and restores focus when it leaves first (native=${native})`, async ({
+        page,
+    }) => {
+        const leave = await page.evaluateHandle(async (native) => {
+            const modulePath = '/src/index.ts'
+            const { createDialogController } = await import(modulePath)
+            const opener = document.body.appendChild(document.createElement('button'))
+            opener.id = 'open-parent'
+            opener.textContent = 'Open parent'
+            const finish: Record<string, () => void> = {}
+            function mount(name: string, trigger: HTMLElement) {
+                const dialog = document.createElement(native ? 'dialog' : 'div')
+                dialog.id = name
+                const action = dialog.appendChild(document.createElement('button'))
+                action.textContent = name === 'parent' ? 'Open child' : 'Child action'
+                trigger.parentElement!.appendChild(dialog)
+                const controller = createDialogController({
+                    native,
+                    dialog: () => dialog,
+                    panel: () => dialog,
+                    acceptEscapeDuringChildLeave: name === 'parent',
+                    onCancel: () => void controller.close(),
+                    onOpenChange: (open: boolean) => {
+                        if (!open) dialog.remove()
+                    },
+                    transition: (open: boolean) =>
+                        open
+                            ? undefined
+                            : new Promise<void>((resolve) => {
+                                  finish[name] = resolve
+                              }),
+                })
+                controller.open()
+                controller.mount()
+                if (name === 'parent') action.onclick = () => mount('child', action)
+            }
+            opener.onclick = () => mount('parent', opener)
+            return finish
+        }, native)
+        await page.locator('#open-parent').click()
+        await page.getByRole('button', { name: 'Open child' }).click()
+        await page.getByRole('button', { name: 'Child action' }).click()
+        const leaving = () => leave.evaluate((finish) => Object.keys(finish))
+        await page.keyboard.down('Escape')
+        await expect.poll(leaving).toEqual(['child'])
+        await page.keyboard.down('Escape')
+        await page.keyboard.up('Escape')
+        expect(await leaving()).toEqual(['child'])
+        await page.keyboard.press('Escape')
+        await expect.poll(leaving).toEqual(['child', 'parent'])
+        await leave.evaluate((finish) => finish.parent())
+        await expect(page.locator('#parent')).toHaveCount(0)
+        await leave.evaluate((finish) => finish.child())
+        await expect(page.locator('#open-parent')).toBeFocused()
+    })
+}
+
 for (const tail of [0, 80]) {
     test(`hidden inputs are skipped for focus and keyboard boundaries with ${tail} decorative nodes`, async ({
         page,
