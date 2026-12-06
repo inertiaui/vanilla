@@ -207,25 +207,26 @@ function scrollsWithDocument(reference: HTMLElement): boolean {
 
 /**
  * Determine whether focus is inside the element, in its shadow trees or in content slotted into it.
- * Unlike `:focus-within`, this stays true while the window lacks focus, as when switching apps.
  */
-function holdsFocus(element: HTMLElement): boolean {
-    let focused = element.ownerDocument.activeElement
-
-    while (focused?.shadowRoot?.activeElement) {
-        focused = focused.shadowRoot.activeElement
+function holdsFocus(element: Element): boolean {
+    if (element.ownerDocument.hasFocus()) {
+        return element.matches(':focus-within')
     }
 
-    for (let ancestor: Element | null = focused; ancestor; ) {
-        if (ancestor === element) {
-            return true
-        }
-
-        ancestor =
-            ancestor.assignedSlot ?? ancestor.parentElement ?? ((ancestor.getRootNode() as ShadowRoot).host || null)
+    // An inactive tab loses :focus-within, but each root remembers its active element.
+    const root = element.getRootNode() as Document | ShadowRoot
+    if (element.contains(root.activeElement)) {
+        return true
     }
 
-    return false
+    // Slotted controls belong to the assigning tree. Read the slot from inside the root,
+    // since a control's assignedSlot is null when the shadow root is closed.
+    return (
+        root !== element.ownerDocument &&
+        Array.from(element.querySelectorAll('slot')).some((slot) =>
+            slot.assignedElements({ flatten: true }).some(holdsFocus),
+        )
+    )
 }
 
 /**

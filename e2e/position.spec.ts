@@ -992,7 +992,9 @@ test.describe('positionTopLayerPopover', () => {
         await expect(panel).toBeVisible()
     })
 
-    test('keeps an opted-in popover that holds focus visible while its window lacks focus', async ({ baseURL }) => {
+    test('retains focus inside a closed-root popover across tab switches, including slotted controls', async ({
+        baseURL,
+    }) => {
         // The headless shell keeps every page focused, while full Chromium moves window focus to a new tab.
         const browser = await chromium.launch({ channel: 'chromium' })
         const context = await browser.newContext({ baseURL })
@@ -1002,47 +1004,49 @@ test.describe('positionTopLayerPopover', () => {
             // Playwright reports every page as focused unless focus emulation is off.
             await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
             await page.goto('/e2e/pages/position.html')
+            const otherTab = await context.newPage()
             await page.bringToFront()
-            await page.evaluate(async () => {
-                const { autoUpdateTopLayerPopover, positionTopLayerPopover } = await import('/src/index.ts')
-                const reference = document.createElement('button')
-                const popover = document.createElement('div')
-                const spacer = document.createElement('div')
-
-                reference.textContent = 'Trigger'
-                reference.style.cssText = 'position: absolute; left: 40px; top: 20px; height: 40px'
-                spacer.style.height = '3000px'
-                popover.id = 'focused-panel'
-                popover.setAttribute('popover', 'manual')
-                popover.style.cssText = 'margin: 0; padding: 0; border: 0; width: 200px'
-                popover.innerHTML = '<div style="height: 150px"></div><button id="focused-panel-button">Delete</button>'
-                document.body.append(spacer, reference, popover)
+            const fixture = await page.evaluateHandle(async () => {
+                const { autoUpdateTopLayerPopover } = await import('/src/index.ts')
+                document.body.style.height = '3000px'
+                const host = document.body.appendChild(document.createElement('div'))
+                const root = host.attachShadow({ mode: 'closed' })
+                root.innerHTML = `
+                    <button id="trigger" style="position: absolute; top: 20px">Trigger</button>
+                    <div id="panel" popover="manual"><button>Inside</button><slot></slot></div>
+                `
+                const slotted = host.appendChild(document.createElement('button'))
+                slotted.textContent = 'Slotted'
+                const panel = root.getElementById('panel')!
+                const trigger = root.getElementById('trigger')!
+                const inside = panel.querySelector('button')!
+                panel.showPopover()
                 window.scrollTo(0, 0)
-                popover.showPopover()
-
-                const update = () =>
-                    positionTopLayerPopover(reference, popover, { placement: 'bottom-start', anchorPositioning: false })
-                autoUpdateTopLayerPopover(reference, popover, update, { keepVisibleWhileFocused: true })
-                update()
+                autoUpdateTopLayerPopover(trigger, panel, () => {}, { keepVisibleWhileFocused: true })
+                return { panel, trigger, inside, slotted }
             })
 
-            const panel = page.locator('#focused-panel')
-            const button = page.locator('#focused-panel-button')
-            await button.focus()
-            await button.evaluate((el) => el.scrollIntoView({ block: 'start' }))
-            await expect(panel).toBeVisible()
+            const visibility = () => fixture.evaluate(({ panel }) => getComputedStyle(panel).visibility)
+            for (const name of ['inside', 'slotted'] as const) {
+                const button = await fixture.evaluateHandle((elements, name) => elements[name], name)
+                await button.focus()
+                await page.evaluate(() => window.scrollTo(0, 400))
+                expect(await fixture.evaluate(({ trigger }) => trigger.getBoundingClientRect().bottom)).toBeLessThan(0)
 
-            // Another tab takes window focus, as switching apps does, and the button gets a focusout.
-            await (await context.newPage()).bringToFront()
-            await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false)
-            await page.evaluate(
-                () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-            )
-            await expect(panel).toBeVisible()
+                await otherTab.bringToFront()
+                await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false)
+                await page.evaluate(
+                    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+                )
+                expect(await visibility()).toBe('visible')
 
-            await page.bringToFront()
-            await expect(button).toBeFocused()
-            await expect(panel).toBeVisible()
+                await page.bringToFront()
+                expect(await button.evaluate((el) => el.matches(':focus'))).toBe(true)
+                await button.evaluate((el) => el.blur())
+                await expect.poll(visibility).toBe('hidden')
+                await page.evaluate(() => window.scrollTo(0, 0))
+                await expect.poll(visibility).toBe('visible')
+            }
         } finally {
             await browser.close()
         }
