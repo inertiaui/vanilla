@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Swipe to Dismiss</title>
+        <link rel="stylesheet" href="shared.css" />
+        <style>
+            .sheet {
+                width: 320px;
+                height: 300px;
+                padding: 16px;
+                border: 1px solid #94a3b8;
+                border-radius: 12px;
+                background: #f8fafc;
+                user-select: none;
+            }
+
+            .sheet[data-swiping] {
+                transition: none;
+            }
+
+            .handle {
+                width: 48px;
+                height: 6px;
+                margin: 0 auto 16px;
+                border-radius: 3px;
+                background: #94a3b8;
+            }
+
+            .list {
+                height: 160px;
+                overflow-y: auto;
+                border: 1px dashed #cbd5e1;
+            }
+
+            .list p {
+                margin: 0;
+                padding: 12px;
+            }
+        </style>
+    </head>
+    <body>
+        <a href="/" class="back">All demos</a>
+        <h1>Swipe to Dismiss</h1>
+        <p class="page-desc">Swipe the sheet down to dismiss it. The list scrolls first, until it reaches its top.</p>
+
+        <section>
+            <div class="sheet" id="sheet">
+                <div class="handle"></div>
+                <div class="list" id="list"></div>
+            </div>
+        </section>
+
+        <div class="status-row">
+            <span class="status"><span class="label">Offset:</span> <span class="value" id="offset">none</span></span>
+            <span class="status"><span class="label">End:</span> <span class="value" id="end">none</span></span>
+        </div>
+
+        <script type="module">
+            import { createSwipeDismiss } from '../../src/index.ts'
+
+            const sheet = document.getElementById('sheet')
+            const list = document.getElementById('list')
+            const offset = document.getElementById('offset')
+            const end = document.getElementById('end')
+
+            list.innerHTML = Array.from({ length: 20 }, (_, index) => `<p>Item ${index + 1}</p>`).join('')
+
+            createSwipeDismiss(sheet, {
+                edges: ['bottom'],
+                onStart() {
+                    sheet.dataset.swiping = ''
+                    end.textContent = 'swiping'
+                },
+                onMove(state) {
+                    sheet.style.transform = `translateY(${state.offset}px)`
+                    offset.textContent = String(state.offset)
+                },
+                onEnd(state, dismiss) {
+                    delete sheet.dataset.swiping
+                    sheet.style.transform = ''
+                    end.textContent = dismiss ? 'dismissed' : 'stayed'
+                },
+            })
+        </script>
+    </body>
+</html>

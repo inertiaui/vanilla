@@ -35,6 +35,9 @@ export type { Announcer, AnnouncerPoliteness } from './announcer'
 export { createPointerDrag } from './drag'
 export type { PointerDragController, PointerDragOptions, PointerDragPoint, PointerDragState } from './drag'
 
+export { createSwipeDismiss } from './swipe'
+export type { SwipeDismissController, SwipeDismissOptions, SwipeDismissState, SwipeEdge } from './swipe'
+
 export { lockScroll, createFocusTrap, onEscapeKey, markAriaHidden, markInert } from './dialog'
 export type { CleanupFunction, ScrollLockOptions, FocusTrapOptions, EscapeKeyOptions } from './dialog'
 
