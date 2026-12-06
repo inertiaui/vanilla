@@ -1237,6 +1237,8 @@ To leave the page interactive, pass `modal: false`. The controller reads this op
 
 Escape calls `onCancel`; your callback decides whether to close. A non-modal dialog handles Escape only while focus is inside it. A nested modal handles its own Escape first.
 
+By default, the parent waits until the child modal finishes closing before handling Escape. To let a second Escape press dismiss the parent during the child's leave transition, set `acceptEscapeDuringChildLeave: true` on the parent. Holding the key does not forward a second press. Native `requestClose()` still calls `onCancel` on the dialog you address.
+
 `transition(visible)` and `onMount({ dialog, panel, native, modal })` follow the same transition/cleanup contract as tooltips. Reopening during a closing transition keeps the dialog open. Call `cleanup()` before removing DOM or disposing the owner. It releases mounted behavior without changing logical `isOpen`, allowing framework effect replay. Call `close()` for an actual state change.
 
 ## Inline styles

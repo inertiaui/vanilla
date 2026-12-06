@@ -628,6 +628,59 @@ describe('dialog controller modes', () => {
         }
     })
 
+    it.each([undefined, true])(
+        'only hands a fresh Escape to a dialog that opts in (acceptEscapeDuringChildLeave=%s)',
+        async (acceptEscapeDuringChildLeave) => {
+            const { createDialogController } = await import('../src/modalDialog')
+            const base = setup('div')
+            const top = setup('div')
+            const baseCancel = vi.fn()
+            const topCancel = vi.fn()
+            let finishLeave = () => {}
+            const baseController = createDialogController({
+                dialog: () => base.dialog,
+                panel: () => base.panel,
+                native: false,
+                acceptEscapeDuringChildLeave,
+                onCancel: baseCancel,
+            })
+            const topController = createDialogController({
+                dialog: () => top.dialog,
+                panel: () => top.panel,
+                native: false,
+                onCancel: topCancel,
+                transition: (visible) =>
+                    visible ? undefined : new Promise<void>((resolve) => (finishLeave = resolve)),
+            })
+            baseController.open()
+            baseController.mount()
+            topController.open()
+            topController.mount()
+            const escape = (repeat = false) =>
+                top.panel.dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'Escape', repeat, bubbles: true, cancelable: true }),
+                )
+            const leaving = topController.close()
+            try {
+                escape(true)
+                expect(baseCancel).not.toHaveBeenCalled()
+                escape()
+                expect(baseCancel).toHaveBeenCalledTimes(acceptEscapeDuringChildLeave ? 1 : 0)
+
+                topController.open()
+                topCancel.mockClear()
+                escape()
+                expect(topCancel).toHaveBeenCalledOnce()
+                expect(baseCancel).toHaveBeenCalledTimes(acceptEscapeDuringChildLeave ? 1 : 0)
+            } finally {
+                finishLeave()
+                await leaving
+                topController.cleanup()
+                await baseController.close()
+            }
+        },
+    )
+
     it('closes a non-modal dialog on Escape only while focus is inside it', async () => {
         const { createDialogController } = await import('../src/modalDialog')
         const base = setup('dialog')
