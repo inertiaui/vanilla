@@ -833,7 +833,7 @@ const result = computePosition(referenceElement, floatingElement)
 // { x: 100, y: 140, placement: 'bottom-start' }
 ```
 
-The function applies positioning styles to the floating element automatically (`position: fixed` with `top` and `left` values).
+The function applies positioning styles to the floating element automatically (`position: fixed` with `top` and `left` values). Without CSS anchors, an open native popover uses absolute positioning instead, so it scrolls with the document, just like [positionTopLayerPopover](#positiontoplayerpopover). The returned `x` and `y` are always viewport coordinates.
 
 #### Options
 
@@ -947,7 +947,7 @@ if (supportsTopLayerAnchorPositioning()) {
 
 Position a native top-layer popover (`popover="manual"` or `popover="auto"`) relative to a reference element. This helper uses CSS Anchor Positioning when available and falls back to manual positioning.
 
-Without CSS anchors, an open native popover uses absolute positioning so it scrolls with the document without waiting for a script update. A reference that is fixed or sticky, or sits inside such an ancestor (including through a shadow DOM slot), keeps a fixed popover. Panels outside the native top layer also keep fixed positioning. The returned `x` and `y` are always viewport coordinates.
+Without CSS anchors, an open native popover uses absolute positioning so it scrolls with the document without waiting for a script update. A reference that is fixed or sticks to the viewport, or sits inside such an ancestor (including through a shadow DOM slot), keeps a fixed popover. A sticky element inside another scroll container, such as a pinned column of a table that scrolls sideways, moves with the page, so its popover scrolls with the document too. Panels outside the native top layer also keep fixed positioning. The returned `x` and `y` are always viewport coordinates.
 
 ```typescript
 import { positionTopLayerPopover } from '@inertiaui/vanilla'

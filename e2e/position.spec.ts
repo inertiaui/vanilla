@@ -1599,62 +1599,76 @@ test('computePosition keeps floating elements clear of classic page scrollbars',
     }
 })
 
-for (const container of ['static', 'fixed', 'sticky']) {
-    for (const slotted of [false, true]) {
-        test(`top-layer popovers without CSS anchors stay on a ${container} reference while the page scrolls (slotted=${slotted})`, async ({
-            page,
-        }) => {
-            const result = await page.evaluate(
-                async ({ container, slotted }) => {
-                    const modulePath = '/src/index.ts'
-                    const { positionTopLayerPopover } = await import(modulePath)
-                    const frame = () =>
-                        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-                    const wrapper = document.createElement('div')
-                    wrapper.style.cssText = `position:${container};top:200px;left:100px;height:30px`
-                    const reference = document.createElement('button')
-                    reference.style.cssText = 'width:150px;height:30px'
-                    const spacer = document.createElement('div')
-                    spacer.style.height = '3000px'
-                    const floating = document.createElement('div')
-                    floating.setAttribute('popover', 'manual')
-                    floating.style.cssText = 'width:80px;height:40px;padding:0;border:0'
-                    if (slotted) {
-                        const host = document.createElement('div')
-                        // Give a sticky wrapper room to stay stuck while the page scrolls.
-                        host.style.height = '3000px'
-                        host.attachShadow({ mode: 'open' }).append(wrapper)
-                        wrapper.append(document.createElement('slot'))
-                        host.append(reference)
-                        document.body.append(host, spacer, floating)
-                    } else {
-                        wrapper.append(reference)
-                        document.body.append(wrapper, spacer, floating)
-                    }
-                    floating.showPopover()
-                    scrollTo(0, 100)
-                    await frame()
+for (const position of ['positionTopLayerPopover', 'computePosition']) {
+    for (const container of ['static', 'fixed', 'sticky', 'scrolling sticky']) {
+        for (const slotted of [false, true]) {
+            test(`${position} keeps a top-layer popover without CSS anchors on a ${container} reference while the page scrolls (slotted=${slotted})`, async ({
+                page,
+            }) => {
+                const result = await page.evaluate(
+                    async ({ position, container, slotted }) => {
+                        const modulePath = '/src/index.ts'
+                        const module = await import(modulePath)
+                        const frame = () =>
+                            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+                        const wrapper = document.createElement('div')
+                        let outer = wrapper
+                        if (container === 'scrolling sticky') {
+                            // Like a pinned table column: it sticks within a table that scrolls sideways, so it
+                            // moves with the page.
+                            wrapper.style.cssText = 'position:sticky;left:0;width:150px;height:30px'
+                            outer = document.createElement('div')
+                            outer.style.cssText = 'overflow-x:auto;margin:200px 0 0 100px;width:300px;height:30px'
+                            outer.append(wrapper)
+                        } else {
+                            // Keep a static reference in view too, so computePosition doesn't clamp its popover.
+                            wrapper.style.cssText = `position:${container};top:200px;left:100px;height:30px;margin-top:${container === 'static' ? 300 : 0}px`
+                        }
+                        const reference = document.createElement('button')
+                        reference.style.cssText = 'width:150px;height:30px'
+                        const spacer = document.createElement('div')
+                        spacer.style.height = '3000px'
+                        const floating = document.createElement('div')
+                        floating.setAttribute('popover', 'manual')
+                        floating.style.cssText = 'width:80px;height:40px;padding:0;border:0'
+                        if (slotted) {
+                            const host = document.createElement('div')
+                            // Give a sticky wrapper room to stay stuck while the page scrolls.
+                            host.style.height = '3000px'
+                            host.attachShadow({ mode: 'open' }).append(outer)
+                            wrapper.append(document.createElement('slot'))
+                            host.append(reference)
+                            document.body.append(host, spacer, floating)
+                        } else {
+                            wrapper.append(reference)
+                            document.body.append(outer, spacer, floating)
+                        }
+                        floating.showPopover()
+                        scrollTo(0, 100)
+                        await frame()
 
-                    positionTopLayerPopover(reference, floating, {
-                        placement: 'bottom-start',
-                        offset: 4,
-                        anchorPositioning: false,
-                    })
-                    const gap = () => floating.getBoundingClientRect().top - reference.getBoundingClientRect().bottom
-                    const before = gap()
+                        module[position](reference, floating, {
+                            placement: 'bottom-start',
+                            offset: 4,
+                            anchorPositioning: false,
+                        })
+                        const gap = () =>
+                            floating.getBoundingClientRect().top - reference.getBoundingClientRect().bottom
+                        const before = gap()
 
-                    // No update runs after this scroll, so the popover must follow the reference by itself.
-                    scrollTo(0, 250)
-                    await frame()
+                        // No update runs after this scroll, so the popover must follow the reference by itself.
+                        scrollTo(0, 250)
+                        await frame()
 
-                    return { before, after: gap(), position: floating.style.position }
-                },
-                { container, slotted },
-            )
+                        return { before, after: gap(), position: floating.style.position }
+                    },
+                    { position, container, slotted },
+                )
 
-            expect(result.before).toBeCloseTo(4, 0)
-            expect(result.after).toBeCloseTo(4, 0)
-            expect(result.position).toBe(container === 'static' ? 'absolute' : 'fixed')
-        })
+                expect(result.before).toBeCloseTo(4, 0)
+                expect(result.after).toBeCloseTo(4, 0)
+                expect(result.position).toBe(container === 'fixed' || container === 'sticky' ? 'fixed' : 'absolute')
+            })
+        }
     }
 }

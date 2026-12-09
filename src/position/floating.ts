@@ -7,6 +7,7 @@ import {
     supportsAnchorPositioning,
 } from './anchor'
 import { computeWithFallback, getViewportRect } from './geometry'
+import { getManualPosition } from './topLayer'
 import type { PositionOptions, PositionResult } from './types'
 
 // Margin between the floating element and the viewport edge when sizing.
@@ -74,8 +75,10 @@ export function computePosition(
     const anchorClass = findAnchorClass(floating)
     if (anchorClass) cleanupAnchorPositioning(reference, floating, anchorClass)
 
-    // Measure auto-width content in the same positioning mode used to display it.
-    floating.style.position = 'fixed'
+    // Measure auto-width content in the same positioning mode used to display it. An open native
+    // popover may sit in document coordinates, so it scrolls with the page without a script update.
+    const position = getManualPosition(reference, floating)
+    floating.style.position = position
     // Native popovers default to inset: 0. Only the computed edges should position them.
     floating.style.inset = 'auto'
 
@@ -87,8 +90,8 @@ export function computePosition(
         applySize(reference, floating, offset, placement.split('-')[0], referenceRect)
     }
     const result = computeWithFallback(reference, floating, { placement, offset, flip }, referenceRect)
-    floating.style.top = `${result.y}px`
-    floating.style.left = `${result.x}px`
+    floating.style.top = `${result.y + (position === 'absolute' ? window.scrollY : 0)}px`
+    floating.style.left = `${result.x + (position === 'absolute' ? window.scrollX : 0)}px`
     if (autoSize) {
         applySize(reference, floating, offset, result.placement.split('-')[0], referenceRect)
     }
