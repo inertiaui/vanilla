@@ -189,20 +189,36 @@ function observeTopLayerElementResize(
 
 /**
  * Determine whether the reference moves with the document when the page scrolls, because
- * neither it nor an ancestor is fixed or sticky.
+ * neither it nor an ancestor is fixed or sticks to the viewport.
  */
 function scrollsWithDocument(reference: HTMLElement): boolean {
-    for (let element: Element | null = reference; element; ) {
-        const { position } = getComputedStyle(element)
+    const { body, documentElement } = reference.ownerDocument
+    let sticky = false
 
-        if (position === 'fixed' || position === 'sticky') {
+    for (let element: Element | null = reference; element; ) {
+        const { position, overflowX, overflowY } = getComputedStyle(element)
+
+        if (position === 'fixed') {
             return false
         }
 
+        // A sticky element sticks to its nearest scroll container. Inside one, such as a pinned
+        // column of a table that scrolls sideways, it moves with that container as the page scrolls.
+        // The overflow of the root and body applies to the viewport instead.
+        if (
+            sticky &&
+            element !== body &&
+            element !== documentElement &&
+            ![overflowX, overflowY].every((overflow) => overflow === 'visible' || overflow === 'clip')
+        ) {
+            sticky = false
+        }
+
+        sticky ||= position === 'sticky'
         element = element.assignedSlot ?? element.parentElement ?? ((element.getRootNode() as ShadowRoot).host || null)
     }
 
-    return true
+    return !sticky
 }
 
 /**
@@ -233,7 +249,7 @@ function holdsFocus(element: Element): boolean {
  * scrolls with the document by itself. References that stay in place and panels outside the
  * native top layer keep fixed positioning.
  */
-function getManualPosition(reference: HTMLElement, floating: HTMLElement): 'absolute' | 'fixed' {
+export function getManualPosition(reference: HTMLElement, floating: HTMLElement): 'absolute' | 'fixed' {
     if (typeof floating.showPopover !== 'function' || !floating.matches(':popover-open')) {
         return 'fixed'
     }
