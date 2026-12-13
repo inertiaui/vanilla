@@ -574,6 +574,10 @@ By default, a press on a handle starts a drag immediately. The controller preven
 
 `activationDistance` delays the drag until the pointer travels the specified distance in CSS pixels. Below that distance, the press retains native click, focus, and scroll behavior. A release before activation does not call `onChange`.
 
+`touchActivationDelay` starts the drag of a touch or pen press once it holds still for the specified number of milliseconds. A finger may drift up to 10 pixels while it holds. A press that moves further first, or that ends before the delay, keeps native scrolling and click behavior. Once the drag starts, the controller prevents the default action of `touchmove`, so moving the finger drags the item instead of scrolling the page. Mouse presses keep following `activationDistance`.
+
+While a touch or pen press holds, `onChange` receives a state with a `holdingIndex`, so the item may show that the press is about to lift it. The controller calls `onChange` again once the drag starts or the hold ends, and neither state has a `holdingIndex`.
+
 `suppressClickAfterDrag: true` blocks the next click after a drag ends. A new pointer press or key press clears the suppression before that interaction produces a click.
 
 The following example combines delayed activation with click suppression:
@@ -643,6 +647,7 @@ At drag start, the controller reads the list element's writing direction. Withou
 | `getBounds` | `() => ReorderBounds \| null` | Registered list bounds | Optional outer active area |
 | `autoScroll` | `boolean \| AutoScrollerOptions` | `false` | Edge auto-scroll while dragging |
 | `activationDistance` | `number` | `0` | Pointer travel in CSS pixels before a press starts dragging |
+| `touchActivationDelay` | `number` | `0` | Milliseconds a touch or pen press holds still before it starts dragging |
 | `suppressClickAfterDrag` | `boolean` | `false` | Whether the controller suppresses the click after a pointer drag |
 | `getCollisionPoint` | `(pointer, item) => ReorderPoint \| null` | Pointer position | Point used to calculate the insertion index during a drag |
 | `onChange` | `(state) => void` | `undefined` | Called when pointer drag state changes |

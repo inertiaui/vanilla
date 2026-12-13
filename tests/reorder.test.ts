@@ -22,6 +22,7 @@ function makeEvent(
         pointerId: { value: pointer.pointerId ?? 1, configurable: true },
         clientX: { value: pointer.clientX ?? 10, configurable: true },
         clientY: { value: pointer.clientY ?? 10, configurable: true },
+        pointerType: { value: pointer.pointerType ?? 'mouse', configurable: true },
     })
 
     return event
@@ -902,17 +903,18 @@ describe('createReorderableList', () => {
                 element.getBoundingClientRect = () => rect(0, index * 50, 100, index * 50 + 40)
                 controller.setItemElement(index, element)
             }
-            const press = (clientY = 20, index = 0) => {
+            const press = (clientY = 20, index = 0, pointerType = 'mouse') => {
                 const event = makeEvent('pointerdown', [handle, document.body, document, window], handle, {
                     clientX: 50,
                     clientY,
+                    pointerType,
                 })
                 controller.pointerDown(index, event)
 
                 return event
             }
-            const move = (clientY: number) =>
-                window.dispatchEvent(makeEvent('pointermove', [window], window, { clientX: 50, clientY }))
+            const move = (clientY: number, clientX = 50) =>
+                window.dispatchEvent(makeEvent('pointermove', [window], window, { clientX, clientY }))
             const release = (clientY: number) =>
                 window.dispatchEvent(makeEvent('pointerup', [window], window, { clientX: 50, clientY }))
             const click = () => {
@@ -1130,6 +1132,137 @@ describe('createReorderableList', () => {
                 controller.cleanup()
                 handle.remove()
             }
+        })
+
+        describe('touch activation delay', () => {
+            const touchmove = () => {
+                const event = new Event('touchmove', { bubbles: true, cancelable: true })
+                window.dispatchEvent(event)
+
+                return event.defaultPrevented
+            }
+
+            beforeEach(() => {
+                vi.useFakeTimers()
+            })
+
+            afterEach(() => {
+                vi.useRealTimers()
+            })
+
+            it('starts dragging a touch or pen press that holds still, and stops the finger from scrolling', () => {
+                for (const pointerType of ['touch', 'pen']) {
+                    const { handle, controller, onChange, onReorder, press, move, release } = setup({
+                        touchActivationDelay: 400,
+                    })
+                    try {
+                        press(20, 0, pointerType)
+                        // Drifting a few pixels still counts as holding still, and nothing moves until the hold ends.
+                        move(26, 53)
+                        vi.advanceTimersByTime(399)
+                        expect(onChange).toHaveBeenCalledOnce()
+                        expect(onChange).toHaveBeenLastCalledWith({
+                            draggedIndex: null,
+                            insertionIndex: null,
+                            targetIndex: null,
+                            holdingIndex: 0,
+                        })
+                        expect(touchmove()).toBe(false)
+                        expect(controller.getPointer()).toBeNull()
+
+                        vi.advanceTimersByTime(1)
+                        expect(onChange).toHaveBeenLastCalledWith({
+                            draggedIndex: 0,
+                            insertionIndex: 0,
+                            targetIndex: 0,
+                        })
+                        expect(onChange.mock.lastCall?.[0]).not.toHaveProperty('holdingIndex')
+                        expect(handle.setPointerCapture).toHaveBeenCalledWith(1)
+                        expect(controller.getPointer()).toEqual({
+                            origin: { clientX: 50, clientY: 20 },
+                            position: { clientX: 53, clientY: 26 },
+                        })
+                        expect(touchmove()).toBe(true)
+
+                        move(80)
+                        release(80)
+                        expect(onReorder).toHaveBeenCalledWith(
+                            { item: 0, fromIndex: 0, toIndex: 1, source: 'pointer' },
+                            { alreadyPreviewed: true },
+                        )
+                        expect(touchmove()).toBe(false)
+                    } finally {
+                        controller.cleanup()
+                        handle.remove()
+                    }
+                }
+            })
+
+            it('lets a touch press that moves before the hold ends keep scrolling', () => {
+                const { handle, controller, onChange, press, move } = setup({ touchActivationDelay: 400 })
+                try {
+                    press(20, 0, 'touch')
+                    move(40)
+                    vi.advanceTimersByTime(1000)
+                    move(80)
+                    // The hold is reported, then let go of as soon as the finger moves.
+                    expect(onChange.mock.calls.map(([state]) => state)).toEqual([
+                        { draggedIndex: null, insertionIndex: null, targetIndex: null, holdingIndex: 0 },
+                        { draggedIndex: null, insertionIndex: null, targetIndex: null },
+                    ])
+                    expect(onChange.mock.lastCall?.[0]).not.toHaveProperty('holdingIndex')
+                    expect(controller.getPointer()).toBeNull()
+                    expect(touchmove()).toBe(false)
+                } finally {
+                    controller.cleanup()
+                    handle.remove()
+                }
+            })
+
+            it('drops a touch press released or canceled before the hold ends', () => {
+                const { handle, controller, onChange, press, release } = setup({ touchActivationDelay: 400 })
+                try {
+                    press(20, 0, 'touch')
+                    release(20)
+                    vi.advanceTimersByTime(1000)
+
+                    press(20, 0, 'touch')
+                    controller.cancel()
+                    vi.advanceTimersByTime(1000)
+
+                    press(20, 0, 'touch')
+                    controller.cleanup()
+                    vi.advanceTimersByTime(1000)
+
+                    // Each hold ends without a drag, and a cleanup reports nothing to the list it tears down.
+                    expect(onChange.mock.calls.map(([state]) => state.holdingIndex)).toEqual([
+                        0,
+                        undefined,
+                        0,
+                        undefined,
+                        0,
+                    ])
+                    expect(onChange.mock.calls.every(([state]) => state.draggedIndex === null)).toBe(true)
+                    expect(handle.setPointerCapture).not.toHaveBeenCalled()
+                } finally {
+                    controller.cleanup()
+                    handle.remove()
+                }
+            })
+
+            it('keeps a mouse press on the activation distance', () => {
+                const { handle, controller, onChange, press, move } = setup({ touchActivationDelay: 400 })
+                try {
+                    press()
+                    move(80)
+                    expect(onChange).toHaveBeenLastCalledWith({ draggedIndex: 0, insertionIndex: 2, targetIndex: 1 })
+                    expect(onChange.mock.calls.some(([state]) => 'holdingIndex' in state)).toBe(false)
+                    expect(touchmove()).toBe(false)
+                } finally {
+                    controller.cleanup()
+                    handle.remove()
+                }
+            })
         })
     })
 
