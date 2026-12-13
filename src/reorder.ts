@@ -1247,6 +1247,8 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
 
         // A finger that moves before its hold ends is scrolling, so the press lets go of it.
         if (pending?.holdTimer !== undefined && pending.pointerId === event.pointerId && pointer) {
+            pointer.position = { clientX: event.clientX, clientY: event.clientY }
+
             if (
                 Math.hypot(event.clientX - pointer.origin.clientX, event.clientY - pointer.origin.clientY) >
                 touchHoldTolerance

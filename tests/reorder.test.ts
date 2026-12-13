@@ -1168,6 +1168,7 @@ describe('createReorderableList', () => {
                             holdingIndex: 0,
                         })
                         expect(touchmove()).toBe(false)
+                        expect(controller.getPointer()).toBeNull()
 
                         vi.advanceTimersByTime(1)
                         expect(onChange).toHaveBeenLastCalledWith({
@@ -1177,6 +1178,10 @@ describe('createReorderableList', () => {
                         })
                         expect(onChange.mock.lastCall?.[0]).not.toHaveProperty('holdingIndex')
                         expect(handle.setPointerCapture).toHaveBeenCalledWith(1)
+                        expect(controller.getPointer()).toEqual({
+                            origin: { clientX: 50, clientY: 20 },
+                            position: { clientX: 53, clientY: 26 },
+                        })
                         expect(touchmove()).toBe(true)
 
                         move(80)
