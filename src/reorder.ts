@@ -86,6 +86,8 @@ export type ReorderableListState = {
     draggedIndex: number | null
     insertionIndex: number | null
     targetIndex: number | null
+    /** The item a touch or pen press holds while it waits out `touchActivationDelay`. Absent otherwise. */
+    holdingIndex?: number
 }
 
 export type ReorderCommitContext = {
@@ -114,6 +116,12 @@ export interface ReorderableListOptions<T> {
      * starts dragging on press.
      */
     activationDistance?: number
+    /**
+     * Milliseconds a touch or pen press holds still before it starts dragging. A press
+     * that moves first keeps scrolling the page, and once the drag starts, moving the
+     * finger no longer scrolls. Defaults to 0, which treats touch and pen like a mouse.
+     */
+    touchActivationDelay?: number
     /** Ignore the click that follows a pointer drag, so releasing over a control does not activate it. Defaults to false. */
     suppressClickAfterDrag?: boolean
     /**
@@ -846,6 +854,8 @@ interface PointerReorderOptions {
     autoScroll?: boolean | AutoScrollerOptions
     /** Pointer travel before a press starts dragging. Defaults to 0. */
     activationDistance?: number
+    /** How long a touch or pen press holds still before it starts dragging. Defaults to 0. */
+    touchActivationDelay?: number
     /** Ignore the click that follows a drag. Defaults to false. */
     suppressClickAfterDrag?: boolean
     /** Point that picks the drop slot instead of the pointer. Defaults to the pointer. */
@@ -994,6 +1004,7 @@ export function createReorderableList<T>(options: ReorderableListOptions<T>): Re
         canReorder,
         autoScroll: options.autoScroll ?? false,
         activationDistance: options.activationDistance,
+        touchActivationDelay: options.touchActivationDelay,
         suppressClickAfterDrag: options.suppressClickAfterDrag,
         getCollisionPoint: options.getCollisionPoint,
         onChange: (state) => {
@@ -1070,6 +1081,9 @@ export function createReorderableList<T>(options: ReorderableListOptions<T>): Re
     }
 }
 
+/** How far, in CSS pixels, a finger may drift while it holds still to start a drag. */
+const touchHoldTolerance = 10
+
 /**
  * Pointer-drag reorder implementation used by createReorderableList. It owns
  * the window pointer listeners and insertion-index math.
@@ -1083,11 +1097,12 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
         scrollElement: HTMLElement | null
         initialItemBounds: ReorderBounds | null
     } | null = null
-    // A press that has not yet travelled the activation distance.
+    // A press that has not yet travelled the activation distance, or a touch press still waiting out its hold.
     let pendingPointer: {
         fromIndex: number
         pointerId: number
         handle: HTMLElement
+        holdTimer?: ReturnType<typeof setTimeout>
     } | null = null
     let pointer: { origin: ReorderPoint; position: ReorderPoint } | null = null
     let insertionIndex: number | null = null
@@ -1095,6 +1110,7 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
     let lastPoint: ReorderPoint | null = null
     let cleaned = false
     const activationDistance = finiteNumber(options.activationDistance, 0)
+    const touchActivationDelay = finiteNumber(options.touchActivationDelay, 0)
     const autoScrollOptions = options.autoScroll === true ? {} : options.autoScroll || null
     const autoScroller = autoScrollOptions
         ? createAutoScroller({
@@ -1114,7 +1130,9 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
 
     function currentState(): PointerReorderState {
         if (!activePointer) {
-            return idleState
+            return pendingPointer?.holdTimer === undefined
+                ? idleState
+                : { ...idleState, holdingIndex: pendingPointer.fromIndex }
         }
 
         return {
@@ -1192,8 +1210,10 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
     }
 
     function stop() {
+        clearTimeout(pendingPointer?.holdTimer)
         releasePointerCapture()
         autoScroller?.stop()
+        window.removeEventListener('touchmove', preventTouchScroll)
         window.removeEventListener('pointermove', handleWindowPointerMove)
         window.removeEventListener('pointerup', handleWindowPointerUp)
         window.removeEventListener('pointercancel', handleWindowPointerCancel)
@@ -1225,6 +1245,18 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
     function handleWindowPointerMove(event: PointerEvent) {
         const pending = pendingPointer
 
+        // A finger that moves before its hold ends is scrolling, so the press lets go of it.
+        if (pending?.holdTimer !== undefined && pending.pointerId === event.pointerId && pointer) {
+            if (
+                Math.hypot(event.clientX - pointer.origin.clientX, event.clientY - pointer.origin.clientY) >
+                touchHoldTolerance
+            ) {
+                releasePress()
+            }
+
+            return
+        }
+
         if (pending?.pointerId === event.pointerId && pointer) {
             if (
                 Math.hypot(event.clientX - pointer.origin.clientX, event.clientY - pointer.origin.clientY) <
@@ -1254,7 +1286,7 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
 
     function handleWindowPointerUp(event: PointerEvent) {
         if (pendingPointer?.pointerId === event.pointerId) {
-            stop()
+            releasePress()
             return
         }
 
@@ -1280,7 +1312,7 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
 
     function handleWindowPointerCancel(event: PointerEvent) {
         if (pendingPointer?.pointerId === event.pointerId) {
-            stop()
+            releasePress()
         } else if (activePointer?.pointerId === event.pointerId) {
             // A canceled pointer does not produce a click to suppress.
             end(false)
@@ -1353,6 +1385,17 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
         window.addEventListener('pointercancel', handleWindowPointerCancel)
         window.addEventListener('blur', cancel)
 
+        if (touchActivationDelay > 0 && (event.pointerType === 'touch' || event.pointerType === 'pen')) {
+            pendingPointer = {
+                fromIndex: index,
+                pointerId: event.pointerId,
+                handle,
+                holdTimer: setTimeout(() => holdToDrag(index, event, handle), touchActivationDelay),
+            }
+            emitChange()
+            return
+        }
+
         if (activationDistance > 0) {
             pendingPointer = { fromIndex: index, pointerId: event.pointerId, handle }
             return
@@ -1360,6 +1403,25 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
 
         activate(index, event, handle)
         emitChange()
+    }
+
+    /** Start dragging a touch press that held still, and keep the finger from scrolling the page from now on. */
+    function holdToDrag(index: number, event: PointerEvent, handle: HTMLElement) {
+        if (!canReorder() || !isValidReorderIndex(index, options.getItemCount())) {
+            releasePress()
+            return
+        }
+
+        pendingPointer = null
+        window.addEventListener('touchmove', preventTouchScroll, { passive: false })
+        activate(index, event, handle)
+        emitChange()
+    }
+
+    function preventTouchScroll(event: TouchEvent) {
+        if (event.cancelable) {
+            event.preventDefault()
+        }
     }
 
     /** Turn an accepted press into a drag: measure, claim the pointer, and stop native defaults. */
@@ -1382,7 +1444,18 @@ function createPointerReorder(options: PointerReorderOptions): PointerReorderCon
         if (activePointer) {
             end()
         } else if (pendingPointer) {
-            stop()
+            releasePress()
+        }
+    }
+
+    /** Drop a press that has not become a drag, and report the end of a touch hold. */
+    function releasePress() {
+        const holding = pendingPointer?.holdTimer !== undefined
+
+        stop()
+
+        if (holding) {
+            emitChange()
         }
     }
 
