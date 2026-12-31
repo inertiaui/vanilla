@@ -10,7 +10,6 @@ permissions: {}
 
 jobs:
     ci:
-        # Playwright 1.60 does not support Ubuntu 26.04 yet.
         runs-on: ubuntu-24.04
 
         permissions:
@@ -37,10 +36,15 @@ jobs:
                   cache: pnpm
 
             - run: pnpm install --frozen-lockfile
-            - run: pnpm exec playwright install --with-deps chromium
-
             - run: pnpm run format:check
             - run: pnpm run lint
             - run: pnpm exec vitest run
             - run: pnpm run build
-            - run: pnpm run test:e2e
+
+            - name: Run browser tests in the Playwright image
+              run: |
+                  version=$(node -p "require('@playwright/test/package.json').version")
+                  docker run --rm --init --shm-size=1g \
+                      --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI \
+                      --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+                      "mcr.microsoft.com/playwright:v${version}-noble" npm run test:e2e
