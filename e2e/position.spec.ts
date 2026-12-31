@@ -100,7 +100,7 @@ for (const change of ['placement and offset', 'flip', 'direction', 'reference'])
             const ref = active.getBoundingClientRect()
             const above = change === 'placement and offset' || change === 'flip'
             const alignRight = change === 'placement and offset' || change === 'direction'
-            const sheet = (document.getElementById('inertiaui-anchor-styles') as HTMLStyleElement).sheet!
+            const sheet = document.adoptedStyleSheets[0]
             const original = sheet.cssRules[0]
             for (let i = 0; i < 10; i++) computePosition(active, floating, options)
             return {
@@ -214,7 +214,7 @@ test('reuses unchanged top-layer anchor rules and repairs changed or missing rul
         floating.showPopover()
         const options = { placement: 'bottom-start', offset: 4, matchReferenceWidth: true }
         positionTopLayerPopover(reference, floating, options)
-        const sheet = () => (document.getElementById('inertiaui-anchor-styles') as HTMLStyleElement).sheet!
+        const sheet = () => document.adoptedStyleSheets[0]
         const className = Array.from(floating.classList).find((name) => name.startsWith('iui-anchor-'))!
         const rule = () =>
             Array.from(sheet().cssRules).find(
@@ -567,7 +567,7 @@ test.describe('positionTopLayerPopover', () => {
             const popover = el as HTMLElement
             const reference = document.getElementById('reference-wide') as HTMLElement
             const anchorClass = Array.from(popover.classList).find((className) => className.startsWith('iui-anchor-'))
-            const anchorRule = Array.from(document.styleSheets)
+            const anchorRule = document.adoptedStyleSheets
                 .flatMap((styleSheet) => Array.from(styleSheet.cssRules))
                 .find((rule) => (rule as CSSStyleRule).selectorText === `.${anchorClass}`) as CSSStyleRule | undefined
 

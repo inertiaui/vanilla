@@ -938,6 +938,8 @@ Updates are batched using `requestAnimationFrame` to avoid layout thrashing.
 
 When the browser supports CSS Anchor Positioning, `computePosition` uses native CSS for positioning. This provides better performance and handles edge cases like scrolling and resizing without JavaScript recalculation. The `autoUpdate` cleanup function automatically removes CSS anchor styles when called.
 
+The anchor rules live in a constructed stylesheet that the document adopts, so they also work under a Content Security Policy without `'unsafe-inline'` in `style-src`.
+
 Use `supportsTopLayerAnchorPositioning()` to check whether the browser also supports anchor positioning/sizing for top-layer popovers:
 
 ```typescript
