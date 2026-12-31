@@ -1,11 +1,17 @@
 import { cleanupAnchorPositioning, setupTopLayerAnchorPositioning } from '../src/position/anchor'
 import type { Placement } from '../src/position/types'
 
+// Happy DOM ignores replaceSync with the text of its previous call, so delete the rules.
+function resetAnchorStylesheets() {
+    for (const sheet of document.adoptedStyleSheets) while (sheet.cssRules.length) sheet.deleteRule(0)
+    document.adoptedStyleSheets = []
+}
+
 describe('computePosition anchor rules', () => {
     let reference: HTMLElement
     let floating: HTMLElement
     let computePosition: typeof import('../src/position').computePosition
-    const sheet = () => (document.getElementById('inertiaui-anchor-styles') as HTMLStyleElement).sheet!
+    const sheet = () => document.adoptedStyleSheets[0]
     const defaults = { placement: 'bottom-start' as Placement, offset: 4, flip: true }
 
     beforeEach(async () => {
@@ -21,7 +27,7 @@ describe('computePosition anchor rules', () => {
         vi.restoreAllMocks()
         vi.unstubAllGlobals()
         document.body.innerHTML = ''
-        document.getElementById('inertiaui-anchor-styles')?.remove()
+        resetAnchorStylesheets()
     })
 
     it.each([
@@ -87,7 +93,7 @@ describe('computePosition anchor rules', () => {
         expect(mutations).toHaveLength(0)
     })
 
-    it('repairs edited, removed and replaced stylesheet rules', () => {
+    it('repairs edited and removed rules and adopts a dropped stylesheet again', () => {
         computePosition(reference, floating, defaults)
         const original = sheet().cssRules[0].cssText
         ;(sheet().cssRules[0] as CSSStyleRule).style.setProperty('margin-top', '999px')
@@ -96,9 +102,15 @@ describe('computePosition anchor rules', () => {
         sheet().deleteRule(0)
         computePosition(reference, floating, defaults)
         expect(sheet().cssRules[0].cssText).toBe(original)
-        document.getElementById('inertiaui-anchor-styles')!.remove()
+        const adopted = sheet()
+        const consumer = new CSSStyleSheet()
+        document.adoptedStyleSheets = [consumer]
         computePosition(reference, floating, defaults)
-        expect(sheet().cssRules[0].cssText).toBe(original)
+        expect(document.adoptedStyleSheets).toHaveLength(2)
+        expect(document.adoptedStyleSheets[0]).toBe(consumer)
+        expect(document.adoptedStyleSheets[1]).toBe(adopted)
+        expect(adopted.cssRules[0].cssText).toBe(original)
+        expect(document.querySelector('style')).toBeNull()
     })
 })
 
@@ -128,7 +140,7 @@ describe('top-layer anchor rules', () => {
             settings.stretch,
         )
     }
-    const sheet = () => (document.getElementById('inertiaui-anchor-styles') as HTMLStyleElement).sheet!
+    const sheet = () => document.adoptedStyleSheets[0]
 
     beforeEach(() => {
         reference = document.createElement('button')
@@ -138,7 +150,7 @@ describe('top-layer anchor rules', () => {
     afterEach(() => {
         vi.restoreAllMocks()
         document.body.innerHTML = ''
-        document.getElementById('inertiaui-anchor-styles')?.remove()
+        resetAnchorStylesheets()
     })
 
     it('does not rewrite unchanged anchor rules or attributes', () => {
@@ -177,7 +189,7 @@ describe('top-layer anchor rules', () => {
         expect(sheet().cssRules[0]).toBe(changed)
     })
 
-    it('repairs an externally edited or removed rule and a replaced stylesheet', () => {
+    it('repairs an externally edited or removed rule and a dropped stylesheet', () => {
         const name = position()
         const originalText = sheet().cssRules[0].cssText
         ;(sheet().cssRules[0] as CSSStyleRule).style.setProperty('margin-top', '999px')
@@ -186,7 +198,7 @@ describe('top-layer anchor rules', () => {
         sheet().deleteRule(0)
         expect(position()).toBe(name)
         expect(sheet().cssRules[0].cssText).toBe(originalText)
-        document.getElementById('inertiaui-anchor-styles')!.remove()
+        document.adoptedStyleSheets = []
         expect(position()).toBe(name)
         expect(sheet().cssRules[0].cssText).toBe(originalText)
     })
@@ -218,7 +230,7 @@ describe.each(['generic', 'top-layer', 'mixed'] as const)('shared reference anch
     let panels: HTMLElement[]
     let anchor: typeof import('../src/position/anchor')
     let positioning: typeof import('../src/position')
-    const sheet = () => (document.getElementById('inertiaui-anchor-styles') as HTMLStyleElement).sheet!
+    const sheet = () => document.adoptedStyleSheets[0]
     const position = (index: number, target = reference, numeric = false) => {
         const topLayer = mode === 'top-layer' || (mode === 'mixed' && index === 1)
         const fn = topLayer ? positioning.positionTopLayerPopover : positioning.computePosition
@@ -244,7 +256,7 @@ describe.each(['generic', 'top-layer', 'mixed'] as const)('shared reference anch
         vi.restoreAllMocks()
         vi.unstubAllGlobals()
         document.body.innerHTML = ''
-        document.getElementById('inertiaui-anchor-styles')?.remove()
+        resetAnchorStylesheets()
     })
 
     it.each([0, 1])('keeps both panels and consumer names through cleanup order %s', (first) => {

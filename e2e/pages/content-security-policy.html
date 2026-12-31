@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <!-- Blocks inline <style> elements and style attributes, but not the CSSOM. -->
+        <meta http-equiv="Content-Security-Policy" content="style-src 'self'" />
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Content Security Policy</title>
+        <link rel="stylesheet" href="shared.css" />
+    </head>
+    <body>
+        <a href="/" class="back">All demos</a>
+        <h1>Content Security Policy</h1>
+        <p class="page-desc">
+            Anchored panels under <code>style-src 'self'</code>, a policy without <code>'unsafe-inline'</code>.
+        </p>
+
+        <section>
+            <div class="btn-row">
+                <button id="position-panels">Position panels</button>
+                <button id="cleanup-panels">Clean up</button>
+            </div>
+            <div class="status-row">
+                <span class="status"
+                    ><span class="label">Violations:</span> <span class="value" id="violations">0</span></span
+                >
+            </div>
+        </section>
+
+        <button id="reference-generic">Generic reference</button>
+        <div id="panel-generic">computePosition panel</div>
+
+        <button id="reference-first">First reference</button>
+        <div id="popover-first" popover="manual">First top-layer popover</div>
+
+        <button id="reference-second">Second reference</button>
+        <div id="popover-second" popover="manual">Second top-layer popover</div>
+
+        <script type="module">
+            import {
+                autoUpdate,
+                autoUpdateTopLayerPopover,
+                computePosition,
+                positionTopLayerPopover,
+            } from '../../src/index.ts'
+
+            const byId = (id) => document.getElementById(id)
+            const violations = []
+
+            document.addEventListener('securitypolicyviolation', (event) => {
+                violations.push(`${event.effectiveDirective} ${event.blockedURI}`)
+                byId('violations').textContent = String(violations.length)
+            })
+
+            // The CSSOM is allowed under this policy, so lay out the demo with it.
+            const layout = {
+                'reference-generic': 'position: fixed; top: 200px; left: 40px; width: 180px; height: 32px',
+                'reference-first': 'position: fixed; top: 200px; left: 300px; width: 180px; height: 32px',
+                'reference-second': 'position: fixed; top: 360px; left: 560px; width: 180px; height: 32px',
+            }
+            for (const [id, cssText] of Object.entries(layout)) byId(id).style.cssText = cssText
+            for (const id of ['panel-generic', 'popover-first', 'popover-second']) {
+                byId(id).style.cssText = 'width: 200px; padding: 8px; background: #fef3c7; border: 1px solid #d97706'
+            }
+
+            const pairs = [
+                ['reference-generic', 'panel-generic'],
+                ['reference-first', 'popover-first'],
+                ['reference-second', 'popover-second'],
+            ]
+            let cleanups = []
+
+            function position() {
+                cleanup()
+                const [generic, ...popovers] = pairs.map(([reference, panel]) => [byId(reference), byId(panel)])
+                const update = () => computePosition(...generic, { placement: 'bottom-start', offset: 4 })
+                update()
+                cleanups.push(autoUpdate(...generic, update))
+
+                for (const [reference, popover] of popovers) {
+                    popover.showPopover()
+                    const update = () =>
+                        positionTopLayerPopover(reference, popover, { placement: 'bottom-start', offset: 4 })
+                    update()
+                    const stop = autoUpdateTopLayerPopover(reference, popover, update)
+                    cleanups.push(() => {
+                        stop()
+                        popover.hidePopover()
+                    })
+                }
+            }
+
+            function cleanup() {
+                cleanups.forEach((cleanup) => cleanup())
+                cleanups = []
+            }
+
+            byId('position-panels').addEventListener('click', position)
+            byId('cleanup-panels').addEventListener('click', cleanup)
+
+            window.cspDemo = { position, cleanup, violations }
+        </script>
+    </body>
+</html>

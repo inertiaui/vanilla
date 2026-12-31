@@ -65,7 +65,7 @@ export function supportsTopLayerAnchorSizing(): boolean {
 }
 
 // CSS Anchor Positioning approach
-const anchorStyleId = 'inertiaui-anchor-styles'
+let anchorSheet: CSSStyleSheet | undefined
 const anchorRules = new WeakMap<
     HTMLElement,
     { reference: HTMLElement; source: string; rule: CSSStyleRule; cssText: string }
@@ -145,13 +145,13 @@ function releaseReferenceAnchor(floating: HTMLElement): void {
 }
 
 function ensureAnchorStylesheet(): CSSStyleSheet {
-    let style = document.getElementById(anchorStyleId) as HTMLStyleElement | null
-    if (!style) {
-        style = document.createElement('style')
-        style.id = anchorStyleId
-        document.head.appendChild(style)
+    // A Content-Security-Policy without 'unsafe-inline' blocks an inline <style> element,
+    // but not a constructed stylesheet. Adopt it again if the page replaced the list.
+    anchorSheet ??= new CSSStyleSheet()
+    if (!document.adoptedStyleSheets.includes(anchorSheet)) {
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, anchorSheet]
     }
-    return style.sheet!
+    return anchorSheet
 }
 
 export function findAnchorClass(element: HTMLElement): string | undefined {
@@ -159,13 +159,12 @@ export function findAnchorClass(element: HTMLElement): string | undefined {
 }
 
 function removeAnchorRule(className: string): void {
-    const style = document.getElementById(anchorStyleId) as HTMLStyleElement | null
-    if (!style?.sheet) return
+    if (!anchorSheet) return
 
-    for (let i = 0; i < style.sheet.cssRules.length; i++) {
-        const rule = style.sheet.cssRules[i] as CSSStyleRule
+    for (let i = 0; i < anchorSheet.cssRules.length; i++) {
+        const rule = anchorSheet.cssRules[i] as CSSStyleRule
         if (rule.selectorText === `.${className}`) {
-            style.sheet.deleteRule(i)
+            anchorSheet.deleteRule(i)
             return
         }
     }
