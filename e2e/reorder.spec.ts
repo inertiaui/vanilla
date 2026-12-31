@@ -86,10 +86,7 @@ test.describe('pointer reorder', () => {
     })
 
     test('starts from nested handle content when the listener is on an ancestor', async ({ page }) => {
-        const icon = page.locator('#nested-icon')
-        const iconBox = await icon.boundingBox()
-
-        await page.mouse.move(iconBox!.x + iconBox!.width / 2, iconBox!.y + iconBox!.height / 2)
+        await page.locator('#nested-icon').hover()
         await page.mouse.down()
 
         await expect(page.locator('#nested-dragging-value')).toHaveText('yes')

@@ -9,19 +9,39 @@ on:
 permissions: {}
 
 jobs:
-    ci:
-        # Playwright 1.60 does not support Ubuntu 26.04 yet.
+    playwright-version:
         runs-on: ubuntu-24.04
+        timeout-minutes: 5
+
+        permissions:
+            contents: read
+
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Get Playwright version
+              id: version
+              run: |
+                  version=$(yq -e '.importers["."].devDependencies["@playwright/test"].version' pnpm-lock.yaml)
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    ci:
+        needs: playwright-version
+        runs-on: ubuntu-24.04
+        container:
+            image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
+            options: --user 1001 --ipc=host
 
         permissions:
             contents: read
 
         steps:
-            - name: Harden runner
-              uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-              with:
-                  egress-policy: audit
-
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -37,8 +57,6 @@ jobs:
                   cache: pnpm
 
             - run: pnpm install --frozen-lockfile
-            - run: pnpm exec playwright install --with-deps chromium
-
             - run: pnpm run format:check
             - run: pnpm run lint
             - run: pnpm exec vitest run
